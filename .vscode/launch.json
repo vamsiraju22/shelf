@@ -1,0 +1,60 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // ── Runs purely in Node — the real LLM module and its schema/validate/retry
+      // loop. Set breakpoints in board/llm.js or bench/run.js and watch them hit.
+      // --mock uses a fake fetch (no key, no network). Drop --mock to hit the real
+      // Gemini API (reads GEMINI_API_KEY from .env automatically).
+      "type": "node",
+      "request": "launch",
+      "name": "Debug LLM (bench, mock)",
+      "program": "${workspaceFolder}/bench/run.js",
+      "args": ["--mock"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Debug LLM (bench, REAL Gemini)",
+      "program": "${workspaceFolder}/bench/run.js",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      // ── The simplest one: calls llm.js with a single hand-written string.
+      // No whiteboard, no key needed if you add --mock in args. Set a breakpoint
+      // in board/llm.js (caption / runSchemaLoop / streamGemini) and press F5.
+      "type": "node",
+      "request": "launch",
+      "name": "Debug try-llm.js",
+      "program": "${workspaceFolder}/bench/try-llm.js",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      // ── Launches Chrome with the extension loaded and the debugger attached, so
+      // breakpoints in board/board.js, board/ai.js and content/cs.js bind while you
+      // click around in the real browser. If a breakpoint shows "unbound", see the
+      // note in the chat — extension page scripts sometimes need the fixed-ID trick,
+      // or use Chrome DevTools directly for those files.
+      "type": "chrome",
+      "request": "launch",
+      "name": "Debug extension in Chrome",
+      "runtimeArgs": [
+        "--load-extension=${workspaceFolder}",
+        "--disable-extensions-except=${workspaceFolder}"
+      ],
+      "url": "about:blank",
+      "webRoot": "${workspaceFolder}",
+      "pathMapping": {
+        "/": "${workspaceFolder}/"
+      }
+    }
+  ]
+}

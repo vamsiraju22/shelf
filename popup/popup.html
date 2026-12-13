@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Shelf</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:292px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111;background:#fff;font-size:13px}
+.hdr{padding:12px 14px 0;display:flex;align-items:center;justify-content:space-between}
+.logo{font-size:18px;font-weight:800;letter-spacing:-.5px;color:#111;font-style:italic}
+.bchip{display:flex;align-items:center;gap:4px;padding:3px 9px;border-radius:99px;border:1px solid #e8e8e8;background:#f8f8f6;font-size:11px;color:#555;cursor:pointer}
+.bchip:hover{border-color:#bbb}
+.line{height:1px;background:#f0f0f0;margin:11px 0 0}
+.body{padding:11px 13px 13px}
+textarea{width:100%;background:#f9f9f7;border:1px solid #eaeaea;border-radius:9px;outline:none;resize:none;font-family:inherit;font-size:13px;color:#111;line-height:1.55;padding:9px 11px;min-height:58px;display:block}
+textarea::placeholder{color:#bbb;font-style:italic}
+.imgrow{display:flex;gap:4px;margin:6px 0;flex-wrap:wrap;min-height:0}
+.thumb{width:46px;height:34px;border-radius:5px;border:1px solid #eaeaea;overflow:hidden;position:relative;cursor:pointer;background:#eee;flex-shrink:0}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.addimg{width:46px;height:34px;border-radius:5px;border:1px dashed #ddd;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;color:#ccc;font-size:20px;line-height:1}
+.addimg:hover{border-color:#999;color:#999}
+.cfoot{display:flex;align-items:center;justify-content:space-between;margin-top:6px}
+.chips{display:flex;gap:3px;flex-wrap:wrap;flex:1;margin-right:6px}
+.chip{font-size:9px;padding:2px 6px;border-radius:99px;background:#F3F2EE;border:1px solid #D3D1C7;color:#333;font-family:monospace;letter-spacing:.02em}
+.savebtn{background:#111;color:#fff;border:none;font-family:inherit;font-size:11px;font-weight:600;padding:5px 14px;border-radius:99px;cursor:pointer;white-space:nowrap}
+.savebtn:hover{background:#333}
+.savebtn:disabled{background:#ccc;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:10px 0}
+.btn{display:flex;align-items:center;gap:5px;padding:8px 9px;border-radius:8px;border:1px solid #eaeaea;background:#fafaf8;cursor:pointer;font-size:11px;color:#444;font-family:inherit;width:100%;text-align:left;transition:background .1s,border-color .1s}
+.btn:hover{background:#f0f0ee;border-color:#ddd}
+.btn:active{transform:scale(.97)}
+.btn svg{width:13px;height:13px;flex-shrink:0}
+.btn kbd{font-size:8px;background:#eee;border:1px solid #ddd;padding:1px 3px;border-radius:3px;color:#999;margin-left:auto;font-family:monospace}
+.btn.full{grid-column:1/-1;justify-content:center}
+.btn.ok{color:#111;border-color:#D3D1C7;background:#F3F2EE}
+.btn.highlight{border-color:#111;background:#F3F2EE;color:#333}
+.slbl{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:#bbb;margin-bottom:6px;font-family:monospace}
+.ri{padding:7px 0;border-bottom:1px solid #f5f5f5}
+.ri:last-child{border:none;padding-bottom:0}
+.ri-top{display:flex;justify-content:space-between;margin-bottom:2px}
+.ri-t{font-size:9px;text-transform:uppercase;letter-spacing:.05em;font-family:monospace}
+.t-screenshot{color:#534AB7}.t-text{color:#888}.t-image{color:#111}.t-link{color:#BA7517}.t-sticky{color:#e6a817}
+.ri-time{font-size:9px;color:#ccc;font-family:monospace}
+.ri-title{font-size:12px;color:#555;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.4}
+.modal{display:none;position:absolute;inset:0;background:rgba(255,255,255,.97);z-index:99;flex-direction:column;padding:13px}
+.modal.on{display:flex}
+.mhdr{display:flex;align-items:center;margin-bottom:10px}
+.mhdr b{font-size:13px}
+.mclose{margin-left:auto;background:none;border:none;font-size:22px;color:#bbb;cursor:pointer;line-height:1}
+.blist{display:flex;flex-direction:column;gap:4px;flex:1;overflow-y:auto;margin-bottom:10px}
+.brow{padding:8px 11px;border-radius:8px;border:1px solid #eaeaea;cursor:pointer;font-size:12px;color:#333}
+.brow:hover{background:#f5f5f5}
+.brow.on{border-color:#111;background:#F3F2EE;color:#111;font-weight:600}
+.bnew{display:flex;gap:6px}
+.bnew input{flex:1;padding:7px 10px;border:1px solid #e0e0e0;border-radius:8px;font-family:inherit;font-size:12px;outline:none}
+.bnew input:focus{border-color:#aaa}
+.bnew button{background:#111;color:#fff;border:none;padding:7px 12px;border-radius:8px;font-size:12px;cursor:pointer;font-family:inherit}
+.shortcut-tip{font-size:10px;color:#aaa;text-align:center;padding:4px 0 2px;font-family:monospace;letter-spacing:.02em}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid #111;outline-offset:1px}
+</style>
+</head>
+<body>
+<div style="position:relative">
+  <div class="hdr">
+    <span class="logo">shelf.</span>
+    <div class="bchip" id="bchip">📌 <span id="bname">My Board</span></div>
+  </div>
+  <div class="line"></div>
+  <div class="body">
+    <textarea id="txt" placeholder="type a note, paste a link, Ctrl+V an image…" rows="3"></textarea>
+    <div class="imgrow" id="imgrow"></div>
+    <div class="cfoot">
+      <div class="chips" id="chips"></div>
+      <button class="savebtn" id="savebtn">Save</button>
+    </div>
+    <div class="grid">
+      <button class="btn" id="ssbtn">
+        <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14"><rect x="1" y="2" width="12" height="10" rx="1.5"/><circle cx="7" cy="7" r="2.2"/></svg>
+        Screenshot <kbd>⌘⇧S</kbd>
+      </button>
+      <button class="btn" id="regionbtn">
+        <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14"><path d="M2 5V2h3M9 2h3v3M12 9v3H9M5 12H2V9"/><rect x="4" y="4" width="6" height="6" rx="1"/></svg>
+        Region crop
+      </button>
+      <button class="btn" id="clipbtn">
+        <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14"><path d="M3.5 2.5h7v3.5h-7z"/><path d="M2 6h10v6H2z"/></svg>
+        Clip text <kbd>⌘⇧X</kbd>
+      </button>
+      <button class="btn" id="pagebtn">
+        <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14"><path d="M2 4h10M2 7h6M2 10h4"/></svg>
+        Save page
+      </button>
+      <button class="btn highlight full" id="widgetbtn">
+        <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="13" height="13"><rect x="1" y="2" width="12" height="10" rx="1.5"/><path d="M1 5h12"/><circle cx="3.5" cy="3.5" r=".5" fill="currentColor"/></svg>
+        Toggle floating widget <kbd>⌃⇧K</kbd>
+      </button>
+      <button class="btn full" id="boardbtn">
+        <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14"><rect x="1" y="1" width="5" height="5" rx=".8"/><rect x="8" y="1" width="5" height="5" rx=".8"/><rect x="1" y="8" width="5" height="5" rx=".8"/><rect x="8" y="8" width="5" height="5" rx=".8"/></svg>
+        Open Whiteboard <kbd>⌘⇧E</kbd>
+      </button>
+    </div>
+    <div class="slbl">Recent</div>
+    <div id="recent"></div>
+    <div class="shortcut-tip">Floating widget: ⌃⇧K on any page</div>
+  </div>
+  <div class="modal" id="modal">
+    <div class="mhdr"><b>Your boards</b><button class="mclose" id="mclose">×</button></div>
+    <div class="blist" id="blist"></div>
+    <div class="bnew">
+      <input id="bnameinput" placeholder="New board name…" maxlength="40">
+      <button id="bcreate">Create</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="filepick" accept="image/*" multiple style="display:none">
+<script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+# Shelf v9.0.0
+
+A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
+Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
+
+## v9.0.0 — AI analysis (Assignment 2)
+
+Select any card and click **✨** → a panel streams a structured analysis of the note.
+
+- **Models:** Claude Haiku 5.5 (`claude-haiku-5-5`) or Gemini Flash Lite (`gemini-3.5-flash-lite`). Pick in the panel and paste your own API key (stored only in `chrome.storage.local` on your device; never in the repo).
+- **Streaming:** replies arrive over SSE and appear in the panel token by token (`board/llm.js`, plain `fetch`, no build step).
+- **JSON schema:** every reply must be one JSON object matching `NOTE_SCHEMA` (title, summary, key_points, tags, category, sentiment, confidence). It is parsed and validated with a small built-in validator (types, required, enums, lengths, ranges, no extra fields).
+- **Retry once:** if the reply is not valid JSON or fails the schema, the exact validation errors are sent back to the model in a follow-up turn, once. If it still fails the panel shows the errors; nothing is applied.
+- **Apply:** valid results can add the suggested tags to the card (`item.ai` keeps the full JSON).
+
+### Benchmark
+
+```bash
+ANTHROPIC_API_KEY=... GEMINI_API_KEY=... node bench/run.js     # real run, writes bench/RESULTS.md
+node bench/run.js --mock                                       # offline harness check, no API calls
+```
+
+Task set: `bench/tasks.json`. Results table: `bench/RESULTS.md`.
+
+## Install / update
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and choose this folder (`shelf-v8.8.6`).
+3. Refresh any web pages that were already open, so the floating widget loads.
+
+> **Your data belongs to the folder you load.** Chrome gives each unpacked folder its own extension ID, so a new
+> folder starts with empty boards. Before switching: open the whiteboard, **Your Boards → Export all boards**,
+> then **Import boards** in the new version. Or copy the changed files into the folder you already use and reload.
+
+## What changed in this version (8.8.6)
+
+- **Undo** in the top toolbar is now icon-only (↶). It is grey when there is nothing to undo and black when there is. Hover for what it will undo.
+- **Export** keeps the full "Export ▾" button, as in earlier versions.
+- Everything else is as in 8.8.4.
+
+## Everything in this version
+
+### Capture (from any web page)
+- **Floating widget** (toggle with `Ctrl+Shift+K`; on a Mac that is the Control key). Drag it, resize it, close it with ✕.
+  It always stays on screen, even if the window gets smaller than where you left it.
+- **Note box** in the widget: type a note, paste a link or a screenshot. Auto-tags from the text.
+  `⌘B`, `⌘I`, `⌘U` mark **bold**, *italic* and underline (shown as `**bold**`, `*italic*`, `__underline__`
+  while typing; the card on the board shows real formatting).
+- **Screenshot** of the visible page and **Region crop** (drag a box). The widget hides during the capture and comes back.
+- **Clip text**: save selected text.
+- **Highlighter**: highlight text on the page in a pen, highlighter, glitter or marker style (1–2 colours). Highlights are
+  saved to the current board as their own cards, with the page and time.
+- **Right-click menu** and keyboard shortcuts: `⌘⇧S` screenshot, `⌘⇧X` clip, `⌘⇧E` open the board.
+- **Popup** (toolbar icon): quick save and board switcher.
+- Typing in the widget never triggers the page's own shortcuts (for example YouTube play/pause).
+
+### Whiteboard
+- **Cards**: notes, text, links, images, screenshots, highlights, templates. Drag to move, drag the corner to resize.
+- **Sections (frames)** that carry the cards inside them when moved.
+- **Arrows** with labels and dashed style. They follow their cards and can be deleted.
+- **Select / Hand tools** (`V` / `H`, or hold Space). Drag a box to select several items; Shift-click to add or remove;
+  `⌘A` selects all. Move, resize, align, stack, tidy, duplicate or delete the group.
+- **Text formatting** on notes: a small bar above the card with **B**, *I*, <u>U</u>, bullet list and clear formatting,
+  plus `⌘B` / `⌘I` / `⌘U`. Pasting inserts plain text.
+- **Smart placement**: new items go into the first free gap in the columns you arranged, not to the bottom of the board.
+  New items never land on top of existing ones.
+- **Reset Grid** keeps your columns and order and only fixes spacing, alignment and overlaps. Sections keep their cards.
+- **Undo** (toolbar icon, or `⌘Z`): steps back through your last 30 actions. After Reset Grid the bottom toast stays for 30 seconds.
+- **Recycle bin** (bottom right): drag cards or sections onto it. Deleting is undoable.
+- **Back to page** button returns to the web page you came from.
+- **Zoom**: calm trackpad pinch/scroll zoom, plus +, − and Fit All.
+- Drags and resizes always end when you let go (also if you release outside the window).
+
+### Boards
+- Several boards. **📌 board name → Your Boards** to switch, create or delete.
+- **Delete a board** with the 🗑 on its row (asks to confirm; Undo brings it back for a few seconds). You can't delete your last board.
+- The page title and address use the board name (for example `board.html#/my-trip`).
+
+### Export and import
+- **Export ▾**: PDF, Word (.doc, editable), HTML document (all in the order you captured things),
+  Whiteboard as HTML, and Backup JSON (full data of the current board).
+- **Your Boards → Export all boards** saves every board in one `.json` file.
+- **Import boards** (in Your Boards and in the Export menu) reads either file type and creates **new** boards,
+  so nothing you already have is touched.
+
+### Design
+- Black and neutral palette throughout; no green.
+- Keyboard focus outlines and reduced-motion support.
+
+## Known limits
+
+- Not tested by automated tests in real Chrome for every site; some pages with a strict Content-Security-Policy may block the glitter and marker highlight styles.
+- Highlights re-apply after a page reload only when the text sits in a single text node.
+- Group **Duplicate** copies cards only (not sections).
+- If you reload the extension, refresh open web pages so the widget reconnects.
+- The popup and the floating widget board lists can switch and create boards but not delete them (delete is in the whiteboard's Your Boards).
+
+## Folder layout
+
+- `manifest.json`: extension definition and shortcuts
+- `bg/sw.js`: service worker (storage, boards, screenshots, placement)
+- `content/guard.js`, `content/cs.js`, `content/cs.css`: widget and page highlighting
+- `board/`: the whiteboard page (`board.html`, `board.css`, `board.js`)
+- `popup/`: toolbar popup
+- `icons/`

@@ -1,0 +1,5 @@
+.DS_Store
+bench/results.mock.json
+bench/RESULTS.mock.md
+.env
+dist/

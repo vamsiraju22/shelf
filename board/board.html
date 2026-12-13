@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Shelf — Whiteboard</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<div id="toolbar">
+  <span class="logo">shelf.</span>
+  <button class="tbtn back" id="backBtn" title="Return to the web page you came from" style="display:none">
+    <svg fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 14 14" width="14" height="14"><path d="M12 7H2M6 3L2 7l4 4"/></svg>
+    <span id="backLbl">Back to page</span>
+  </button>
+  <div class="tdiv"></div>
+  <button class="tbtn active" id="toolSelect" title="Select tool (V) — drag on the canvas to select several items; Shift-click to add or remove"><svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" viewBox="0 0 14 14" width="14" height="14"><path d="M3 2l8 4-3.5 1.2L6 11z"/></svg></button>
+  <button class="tbtn" id="toolHand" title="Hand tool (H) — drag to pan. Or hold Space"><svg fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 14 14" width="14" height="14"><path d="M5 7V3.2a.9.9 0 011.8 0V6.5M6.8 6V2.6a.9.9 0 011.8 0V6.5M8.6 6V3.4a.9.9 0 011.8 0V8c0 2.2-1.4 3.8-3.6 3.8-1.5 0-2.4-.7-3.2-1.9L2.3 8.3a.9.9 0 011.4-1.1L5 8.4"/></svg></button>
+  <div class="tdiv"></div>
+  <button class="tbtn" id="addNoteBtn">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="14" height="14"><rect x="2" y="2" width="10" height="10" rx="1.5"/><path d="M5 7h4M7 5v4"/></svg>
+    Add Note
+  </button>
+  <button class="tbtn" id="addTextBtn">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="14" height="14"><path d="M2 4h10M7 4v7M4.5 11h5"/></svg>
+    Text
+  </button>
+  <button class="tbtn" id="addFrameBtn">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="14" height="14"><rect x="1.5" y="1.5" width="11" height="11" rx="2"/><path d="M1.5 5h11"/></svg>
+    Frame
+  </button>
+  <button class="tbtn" id="arrowBtn">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="14" height="14"><path d="M2 7h9M9 4l3 3-3 3"/></svg>
+    Arrow
+  </button>
+  <div class="tdiv"></div>
+  <button class="tbtn" id="fitBtn" aria-label="Fit to screen" title="Fit to screen">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="14" height="14"><path d="M2 5V2h3M9 2h3v3M12 9v3H9M5 12H2V9"/></svg>
+    Fit All
+  </button>
+  <button class="tbtn" id="zoomInBtn" aria-label="Zoom in" title="Zoom in">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="14" height="14"><circle cx="6" cy="6" r="4"/><path d="M4.5 6h3M6 4.5v3M10.5 10.5l2 2"/></svg>
+  </button>
+  <button class="tbtn" id="zoomOutBtn" aria-label="Zoom out" title="Zoom out">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="14" height="14"><circle cx="6" cy="6" r="4"/><path d="M4 6h4M10.5 10.5l2 2"/></svg>
+  </button>
+  <button class="tbtn" id="tbUndo" aria-label="Undo" disabled title="Nothing to undo"><svg fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 14 14" width="14" height="14"><path d="M3 5.5h5.5a3 3 0 010 6H5M5.5 3L3 5.5 5.5 8"/></svg></button>
+  <div class="tdiv"></div>
+  <div id="searchWrap">
+    <svg id="searchIcon" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="13" height="13"><circle cx="6" cy="6" r="4"/><path d="M10.5 10.5l2 2"/></svg>
+    <input id="searchInput" type="text" placeholder="Search notes &amp; tags…" autocomplete="off" spellcheck="false">
+    <button id="searchClear" title="Clear search" aria-label="Clear search">✕</button>
+    <div id="tagCloud" aria-label="Tags on this board"></div>
+  </div>
+  <div class="tspace"></div>
+  <button class="tbtn" id="boardSelBtn">📌 <span id="boardLabel">My Board</span></button>
+  <div class="tdiv"></div>
+  <button class="tbtn ai-glow" id="aiBoardBtn" title="Set your AI API key, and summarise or ask questions about this whole board">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 14 14" width="14" height="14"><path d="M7 1.2l1.4 3 3.2.5-2.3 2.2.5 3.2L7 8.6 4.2 10.1l.5-3.2-2.3-2.2 3.2-.5z"/></svg>
+    AI
+  </button>
+  <button class="tbtn ai-glow" id="tagAllBtn" title="Read every untagged card with AI and add tags, so search works across the whole board">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 14 14" width="14" height="14"><path d="M2 2h5l5 5-5 5-5-5z"/><circle cx="4.5" cy="4.5" r=".9"/></svg>
+    Tag all
+  </button>
+  <div class="tdiv"></div>
+  <button class="tbtn" id="resetLayoutBtn" title="Tidy up: keeps your columns and order, fixes spacing and overlaps (undoable)">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="14" height="14"><path d="M2 2h4v4H2zM8 2h4v4H8zM2 8h4v4H2zM8 8h4v4H8z"/></svg>
+    Reset Grid
+  </button>
+  <div class="tdiv"></div>
+  <div id="exportWrap">
+    <button class="tbtn primary" id="exportBtn">
+      <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="14" height="14"><path d="M2 10h10M7 2v6M4.5 6l2.5 2.5L9.5 6"/></svg>
+      Export ▾
+    </button>
+    <div id="exportMenu">
+      <div class="em-lbl">Notes document (in order captured)</div>
+      <button id="exportPdfBtn">📄 PDF</button>
+      <button id="exportDocBtn">📝 Word (.doc) — editable</button>
+      <button id="exportDocHtmlBtn">🌐 HTML document</button>
+      <div class="em-lbl">Whiteboard</div>
+      <button id="exportHtmlBtn">🗺 Whiteboard as HTML</button>
+      <button id="exportJsonBtn">{ } Backup JSON (full data)</button>
+      <button id="importJsonBtn">⬆ Import boards (.json)…</button>
+      <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+    </div>
+  </div>
+</div>
+
+<div id="canvas">
+  <div id="world">
+    <svg id="arrowLayer" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+          <polygon points="0 0, 8 3, 0 6" fill="#888"/>
+        </marker>
+        <marker id="arrowhead-green" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+          <polygon points="0 0, 8 3, 0 6" fill="#111"/>
+        </marker>
+      </defs>
+    </svg>
+  </div>
+</div>
+
+<div id="empty">
+  <div class="ei">📋</div>
+  <div class="eh">Whiteboard is empty</div>
+  <div class="ep">Save screenshots, links and text from the popup,<br>or click <b>Add Note</b> above.</div>
+</div>
+
+<button id="fab" title="Add sticky note">+</button>
+
+<!-- Recycle bin: drag cards/sections here to delete -->
+<div id="bin" title="Drag cards here to delete (or click to delete the selected item)">
+  <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
+  <span class="bin-lbl">Drop to delete</span>
+</div>
+
+<!-- Undo toast -->
+<div id="undoToast"><span></span><button id="undoBtn">Undo</button></div>
+
+
+<!-- Board modal -->
+<div id="bmodal">
+  <div class="bm-box">
+    <div class="bm-hdr"><b>Your Boards</b><button id="bmClose">×</button></div>
+    <div id="bmList"></div>
+    <div class="bm-io">
+      <button id="bmExportAll" title="Download every board as one file">⬇ Export all boards</button>
+      <button id="bmImport" title="Load boards from a Shelf .json file">⬆ Import boards</button>
+    </div>
+    <div class="bm-new">
+      <input id="bmName" placeholder="New board name…" maxlength="40">
+      <button id="bmCreate">Create</button>
+    </div>
+  </div>
+</div>
+
+<script src="llm.js"></script>
+<script src="board.js"></script>
+<script src="ai.js"></script>
+</body>
+</html>

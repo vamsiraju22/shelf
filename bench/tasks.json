@@ -1,0 +1,14 @@
+[
+ {"id":"t01","expect":"article","note":"Researchers at a European lab report that perovskite-silicon tandem solar cells reached 33.9% efficiency in independent testing, beating the single-junction silicon limit of about 29%. Stability under heat remains the main obstacle before commercial rollout."},
+ {"id":"t02","expect":"quote","note":"\"The best way to predict the future is to invent it.\" — Alan Kay, said during a talk on personal computing at Xerox PARC."},
+ {"id":"t03","expect":"task","note":"TODO before Friday: email the venue about the projector, confirm 40 chairs, print the agenda, and book the caterer for 12:30."},
+ {"id":"t04","expect":"idea","note":"What if Shelf could group captured cards automatically by topic, so a research trip about Japan ends up with separate clusters for hotels, food and trains without me dragging anything?"},
+ {"id":"t05","expect":"reference","note":"Postgres docs: EXPLAIN ANALYZE runs the query and reports actual row counts and timings per plan node. Use BUFFERS to see shared hits and reads. https://www.postgresql.org/docs/current/using-explain.html"},
+ {"id":"t06","expect":"article","note":"A new report finds remote workers log two more hours per week than office workers but report lower burnout when they control their schedule. Managers who measure output instead of hours see the biggest retention gains."},
+ {"id":"t07","expect":"quote","note":"\"Simplicity is the ultimate sophistication.\" Often attributed to Leonardo da Vinci, though no source in his notebooks has been found."},
+ {"id":"t08","expect":"task","note":"Reminder: renew passport (expires in March), upload photo to the portal, pay the 85 dollar fee and book the biometrics slot."},
+ {"id":"t09","expect":"idea","note":"Idea: a browser extension that turns every highlighted sentence into a flashcard and schedules it with spaced repetition, synced to the whiteboard."},
+ {"id":"t10","expect":"reference","note":"Chrome Manifest V3 migration: background pages become service workers, remote hosted code is banned, and webRequestBlocking is replaced by declarativeNetRequest. See developer.chrome.com/docs/extensions/mv3."},
+ {"id":"t11","expect":"article","note":"The hotel was a disappointment: the room smelled of smoke, the Wi-Fi dropped constantly and breakfast ran out by 8:30. Staff were friendly but could not fix anything. We would not stay again."},
+ {"id":"t12","expect":"idea","note":"Maybe the export button could offer a 'share as link' option so a teammate can open the board read-only without installing anything. Worth prototyping next sprint."}
+]
