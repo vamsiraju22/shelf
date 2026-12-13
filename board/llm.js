@@ -181,6 +181,7 @@
   const PRICING = { // USD per 1M tokens {in, out}. Edit if the provider changes prices.
     'claude-haiku-5-5':      { in: 0.10, out: 0.50 },
     'gemini-3.5-flash-lite': { in: 0.30, out: 2.50 }, // current default; check ai.google.dev/pricing if cost matters
+    'gemini-3.1-flash-lite': { in: 0.25, out: 1.50 }, // second benchmark model (Google pricing, Dec 2026)
     // Retired by Google — kept only so old saved settings still price correctly.
     // New API keys get HTTP 404 "no longer available to new users" on these.
     'gemini-2.5-flash':      { in: 0.30, out: 2.50 },

@@ -16,16 +16,16 @@ Select any card and click **✨** → a panel streams a structured analysis of t
 ### Benchmark
 
 ```bash
-ANTHROPIC_API_KEY=... GEMINI_API_KEY=... node bench/run.js     # real run, writes bench/RESULTS.md
+GEMINI_API_KEY=... node bench/run.js     # real run on two Gemini models (+ Claude Haiku if ANTHROPIC_API_KEY is set), writes bench/RESULTS.md
 node bench/run.js --mock                                       # offline harness check, no API calls
 ```
 
-Task set: `bench/tasks.json`. Results table: `bench/RESULTS.md`.
+Task set: `bench/tasks.json` (12 notes). Models compared: `gemini-3.5-flash-lite` vs `gemini-3.1-flash-lite`. Results table: `bench/RESULTS.md`.
 
 ## Install / update
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and choose this folder (`shelf-v8.8.6`).
+2. Click **Load unpacked** and choose this folder (`shelf-v9.0.0`).
 3. Refresh any web pages that were already open, so the floating widget loads.
 
 > **Your data belongs to the folder you load.** Chrome gives each unpacked folder its own extension ID, so a new

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-/* Baseline benchmark: same task set on two models.
+/* Baseline benchmark: same task set on two (or three) models.
+   Default models: gemini-3.5-flash-lite and gemini-3.1-flash-lite (one free Gemini key),
+   plus claude-haiku-5-5 when ANTHROPIC_API_KEY is set.
    Usage:  node bench/run.js [--runs 1] [--mock] [--delay 4000]
      (reads ANTHROPIC_API_KEY / GEMINI_API_KEY from .env, or the shell env)
    --delay  ms to wait between real API calls. Defaults to 4000, i.e. ~15
@@ -19,7 +21,8 @@ const sleep = ms => ms > 0 ? new Promise(r => setTimeout(r, ms)) : Promise.resol
 
 const targets = [
   { provider: 'anthropic', model: process.env.CLAUDE_MODEL || 'claude-haiku-5-5', key: process.env.ANTHROPIC_API_KEY },
-  { provider: 'gemini',    model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', key: process.env.GEMINI_API_KEY }
+  { provider: 'gemini',    model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', key: process.env.GEMINI_API_KEY },
+  { provider: 'gemini',    model: process.env.GEMINI_MODEL_2 || 'gemini-3.1-flash-lite', key: process.env.GEMINI_API_KEY }
 ];
 
 // Offline mock: streams SSE in each provider's format; first reply of every 3rd task is invalid to exercise the retry.
