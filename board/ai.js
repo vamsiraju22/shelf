@@ -34,12 +34,13 @@
   }
 
   // Pacer: shows streamed text at a steady, readable speed no matter how the network chunks it.
-  // ~70 chars/sec base (about 12 words/sec). If the model gets ahead it speeds up gently to catch up
-  // (never above 180 chars/sec), so a reply that arrives all at once still reads as live typing.
+  // Letter by letter at ~60 chars/sec (about 10 words/sec). If the model gets ahead it speeds up
+  // gently to catch up (never above 120 chars/sec, i.e. at most ~2 letters per frame), so a reply that
+  // arrives all at once still reads as live typing.
   // feed(fullText) on each delta; finish(fullText) resolves once everything has been shown.
   function pacer(onShown, opts) {
     opts = opts || {};
-    const base = opts.cps || 70, catchUp = opts.catchUp || 4, maxCps = opts.maxCps || 180;
+    const base = opts.cps || 60, catchUp = opts.catchUp || 4, maxCps = opts.maxCps || 120;
     let target = '', shown = 0, raf = null, last = 0, ended = false, done = null, carry = 0;
     const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const sched = (f) => (typeof requestAnimationFrame !== 'undefined' ? requestAnimationFrame(f) : setTimeout(() => f(now()), 16));
@@ -54,9 +55,6 @@
         let n = Math.floor(carry); carry -= n;
         if (n > 0) {
           shown = Math.min(target.length, shown + n);
-          // don't stop in the middle of a word: nudge to the next space (max 12 chars) so text reads naturally.
-          // The nudged characters are charged against the speed budget so the average pace stays true.
-          if (shown < target.length) { let k = 0; while (k < 12 && shown < target.length && !/\s/.test(target[shown - 1])) { shown++; k++; } carry -= k; }
           onShown(target.slice(0, shown), false);
         }
       }

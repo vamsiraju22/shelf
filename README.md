@@ -1,7 +1,11 @@
-# Shelf v9.3.1
+# Shelf v9.3.2
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
+
+## v9.3.2
+
+Streaming text is now strictly letter by letter (no word-sized jumps): ~60 characters/second, easing up to at most 120 characters/second only when the model's reply arrives faster than it can be shown.
 
 ## v9.3.1 — steady streaming text
 
