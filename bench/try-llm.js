@@ -6,6 +6,7 @@
    Usage:
      node bench/try-llm.js                         # real Gemini (reads GEMINI_API_KEY from .env)
      node bench/try-llm.js --mock                  # fake fetch, no key, no network
+     node bench/try-llm.js --mock --busy analyze   # fake a busy main model (HTTP 503): retries with backoff, then the backup model answers
      node bench/try-llm.js analyze                 # caption (default) | simplify | analyze
      node bench/try-llm.js board <backup.json>     # analyzeBoard() on a Shelf backup, WITH screenshots (vision)
 
@@ -21,6 +22,7 @@ const L = require('../board/llm.js');
 
 const argv = process.argv.slice(2);
 const mock = argv.includes('--mock');
+const busy = argv.includes('--busy'); // mock only: main model always answers 503 "high demand"
 const boardIdx = argv.indexOf('board');
 const boardPath = boardIdx >= 0 ? argv.slice(boardIdx + 1).find(a => a !== '--mock') : null;
 const which = argv.find(a => ['caption', 'simplify', 'analyze'].includes(a)) || 'caption';
@@ -33,6 +35,10 @@ const rule = () => line('─'.repeat(64));
 // small SSE events with a short delay between them, so you can watch it stream
 // in piece by piece — the same way real Gemini sends it.
 function mockFetch(url, init) {
+  if (busy && String(url).indexOf(L.PROVIDERS.gemini.defaultModel) >= 0) {
+    const body = JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.' } });
+    return Promise.resolve({ ok: false, status: 503, headers: { get: () => null }, text: async () => body });
+  }
   // Detect what kind of reply to fake by inspecting the outgoing request.
   let wantsJson = false;
   try { wantsJson = JSON.parse(init.body).generationConfig.responseMimeType === 'application/json'; } catch (e) {}
@@ -125,6 +131,7 @@ async function runBoard() {
     images: images.map(i => ({ mimeType: i.mimeType, data: i.data })),
     fetch: mock ? mockFetch : undefined,
     onAttempt(n) { if (n > 1) line(`    retry ${n} (previous reply failed validation)`); },
+    onStatus(s) { line(`    ⚠ ${s.message}`); },
   });
 
   if (analysis.fatal) { line('  ✗ request never reached the model: ' + analysis.errors[0]); return; }
@@ -187,6 +194,8 @@ In short, nowadays models are designed to read huge amounts of data, but optimiz
     onDelta(chunk) {
       process.stdout.write(chunk);   // step 2 forming: raw text streaming in
     },
+    // Busy server (503/overloaded): what the UI status line would say while it waits or switches model.
+    onStatus(s) { line(`\n    ⚠ ${s.message}`); process.stdout.write('  model replies: '); },
   };
 
   let out;
@@ -217,6 +226,7 @@ In short, nowadays models are designed to read huge amounts of data, but optimiz
   line(out.data ? JSON.stringify(out.data, null, 2).replace(/^/gm, '  ') : '  (none — ' + (out.errors[0] || 'unknown') + ')');
 
   rule();
+  if (out.fellBack) line(`(the main model was busy, so the backup model answered)`);
   line(`model=${out.model}  provider=${out.provider}  latency=${out.latencyMs}ms  firstToken=${out.firstTokenMs}ms`);
   line(`tokens in=${out.usage.inputTokens} out=${out.usage.outputTokens}  cost=$${(out.cost || 0).toFixed(6)}`);
   line(`\n  ↑ Note the asymmetry your test text is about: input tokens ≫ output tokens.`);

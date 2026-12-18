@@ -1,4 +1,4 @@
-# Shelf v9.3.2
+# Shelf v9.4.0
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
@@ -14,6 +14,7 @@ Everything is stored on your device (`chrome.storage.local`). Nothing is sent an
 | Streaming | SSE via `streamGenerateContent?alt=sse`, read chunk by chunk in `readSSE()`: `board/llm.js` |
 | JSON that follows a schema | `NOTE_SCHEMA` (plus caption/board/tag schemas) and a built-in validator: `board/llm.js` |
 | Validate every reply, retry once with the error | `runSchemaLoop()` sends the exact validation errors back in a second turn; after that it stops and hands off to a person |
+| Busy server (503 "high demand") | Retries with backoff (1s, 3s), then falls back to the backup model `gemini-3.1-flash-lite`, with a status line in the panel: `streamWithFallback()` in `board/llm.js` |
 | Baseline task set on two models | `bench/tasks.json` (12 notes), `node bench/run.js` |
 | Results table in the repo | `bench/RESULTS.md` (copied below) |
 
@@ -26,8 +27,21 @@ Results (real run, 12 tasks each):
 
 Both models returned valid JSON first time on every task, so the retry never fired in the real run.
 `node bench/run.js --mock` and `node bench/try-llm.js --mock analyze` force a bad first reply to show the retry working.
+`node bench/try-llm.js --mock --busy analyze` fakes a busy main model to show the 503 retry and the fallback.
 
 **API keys:** never in the repo. The benchmark reads `GEMINI_API_KEY` from a local `.env` (gitignored; see `.env.example`). The extension asks for the key in its panel and keeps it only in `chrome.storage.local`.
+
+## v9.4.0 — busy-server retry and backup model
+
+Gemini sometimes answers `503 The model is experiencing high demand`. That is the server being busy, not a bad request, so Shelf now:
+
+1. **Retries with backoff** on the same model: waits 1s, then 3s (or the server's own Retry-After, capped at 8s). This covers HTTP 500/502/503/504, Claude's 529 "overloaded", and the same errors when they arrive in the middle of a stream.
+2. **Falls back** to the backup model `gemini-3.1-flash-lite` (2 tries) if the main model `gemini-3.5-flash-lite` is still busy. A retired model (HTTP 404 "no longer available", e.g. an old saved `gemini-2.5-*` setting) goes straight to the backup.
+3. **Says what is happening** in the panel: "Gemini is busy right now (HTTP 503). Retrying in 3s… (try 3 of 3)", then "Switching to the backup model gemini-3.1-flash-lite…". When the backup answers, the reply's footer says "backup model gemini-3.1-flash-lite". If both are busy: "Gemini is overloaded right now (tried …). Please try again in a minute."
+
+Bad keys, 400s and 429 quota errors are not retried here (they would just fail again); the existing quota handling is unchanged. The busy-retry sits under the schema loop: schema retries fix bad JSON, busy-retries handle a busy server. Gemini 2.5 models are not used: Google returns 404 "no longer available to new users" for them.
+
+Try it offline: `node bench/try-llm.js --mock --busy analyze`.
 
 ## v9.3.2
 

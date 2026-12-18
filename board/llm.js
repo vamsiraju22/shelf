@@ -303,7 +303,7 @@
       else if (ev.type === 'message_delta') {
         if (ev.usage) outT = ev.usage.output_tokens || outT;
         if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
-      } else if (ev.type === 'error') throw new Error('Stream error: ' + ((ev.error && ev.error.message) || 'unknown'));
+      } else if (ev.type === 'error') throw Object.assign(new Error('Stream error: ' + ((ev.error && ev.error.message) || 'unknown')), { status: ev.error && ev.error.type === 'overloaded_error' ? 529 : undefined });
     });
     return { text: text, usage: { inputTokens: inT, outputTokens: outT }, stop: stop, sources: sources };
   }
@@ -346,7 +346,7 @@
     const sources = [];
     await readSSE(res, function (data) {
       let ev; try { ev = JSON.parse(data); } catch (e) { return; }
-      if (ev.error) throw new Error('Stream error: ' + (ev.error.message || JSON.stringify(ev.error)));
+      if (ev.error) throw Object.assign(new Error('Stream error: ' + (ev.error.message || JSON.stringify(ev.error))), { status: ev.error.code });
       const c = ev.candidates && ev.candidates[0];
       if (c && c.content && c.content.parts) c.content.parts.forEach(function (p) { if (p.text && !p.thought) { text += p.text; onDelta && onDelta(p.text, text); } });
       if (c && c.finishReason) stop = c.finishReason;
@@ -365,6 +365,69 @@
     anthropic: { label: 'Claude Haiku', defaultModel: 'claude-haiku-5-5', stream: streamAnthropic },
     gemini:    { label: 'Gemini Flash Lite', defaultModel: 'gemini-3.5-flash-lite', stream: streamGemini }
   };
+
+  // ── 4b. Busy servers: retry with backoff, then fall back to a backup model ──
+  // Gemini sometimes answers 503 "model is experiencing high demand" (Claude: 529 "overloaded").
+  // That is the server being busy, not a bad request, so: wait 1s and try again, wait 3s and try again,
+  // then switch to the backup model (2 tries). A retired model (404 "no longer available") skips
+  // straight to the backup. Anything else (bad key, 400, 429 quota) is thrown at once, as before.
+  // This sits UNDER the schema loop: schema retries are about bad JSON, these are about a busy server.
+  const FALLBACK_MODELS = { gemini: ['gemini-3.1-flash-lite'], anthropic: [] };
+  const BUSY_RETRY_DELAYS_MS = [1000, 3000];
+  const SHORT_NAME = { gemini: 'Gemini', anthropic: 'Claude' };
+  function isBusy(e) {
+    if (!e || e.name === 'AbortError') return false;
+    if ([500, 502, 503, 504, 529].indexOf(e.status) >= 0) return true;
+    return /overloaded|high demand|UNAVAILABLE|try again later/i.test(String(e.message || ''));
+  }
+  function isRetired(e) { return !!e && e.status === 404; }
+  function pause(ms, signal) {
+    return new Promise(function (resolve, reject) {
+      if (signal && signal.aborted) return reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      const t = setTimeout(resolve, ms);
+      if (signal) signal.addEventListener('abort', function () { clearTimeout(t); reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })); }, { once: true });
+    });
+  }
+  // Same contract as prov.stream, plus r.model (the model that answered) and r.fellBack.
+  // onStatus({type:'retry'|'fallback', message, model, attempt, of, waitMs}) lets the UI explain the pause
+  // and reset any half-streamed text (a retry starts the reply again from the first letter).
+  async function streamWithFallback(provider, o, messages, onDelta, onStatus) {
+    const prov = PROVIDERS[provider];
+    const name = SHORT_NAME[provider] || provider;
+    const chain = [o.model].concat((FALLBACK_MODELS[provider] || []).filter(function (m) { return m !== o.model; }));
+    let lastErr = null;
+    for (let mi = 0; mi < chain.length; mi++) {
+      const model = chain[mi];
+      if (mi > 0) onStatus && onStatus({
+        type: 'fallback', model: model, from: chain[mi - 1],
+        message: (isRetired(lastErr) ? chain[mi - 1] + ' is no longer available.' : name + ' (' + chain[mi - 1] + ') is still busy.') + ' Switching to the backup model ' + model + '…'
+      });
+      const tries = mi === 0 ? BUSY_RETRY_DELAYS_MS.length + 1 : 2;
+      for (let t = 1; t <= tries; t++) {
+        try {
+          const r = await prov.stream(Object.assign({}, o, { model: model }), messages, onDelta);
+          r.model = model; r.fellBack = mi > 0;
+          return r;
+        } catch (e) {
+          lastErr = e;
+          if (isRetired(e) && mi < chain.length - 1) break;  // dead model: go to the backup now
+          if (!isBusy(e)) throw e;                          // not a busy server: don't hide real errors
+          if (t < tries) {
+            const ms = Math.min(8000, Math.max(e.retryAfterMs || 0, BUSY_RETRY_DELAYS_MS[t - 1] || 1000));
+            onStatus && onStatus({ type: 'retry', model: model, attempt: t + 1, of: tries, waitMs: ms,
+              message: name + ' is busy right now' + (e.status ? ' (HTTP ' + e.status + ')' : '') + '. Retrying in ' + Math.round(ms / 1000) + 's… (try ' + (t + 1) + ' of ' + tries + ')' });
+            await pause(ms, o.signal);
+          }
+        }
+      }
+    }
+    if (isBusy(lastErr)) {
+      const err = new Error(name + ' is overloaded right now (tried ' + chain.join(' and ') + '). Please try again in a minute.');
+      err.status = lastErr.status || 503; err.busy = true; err.cause = lastErr;
+      throw err;
+    }
+    throw lastErr;
+  }
 
   // ── 5. The loop, shared by every schema-checked call ──────────────────────
   // 1. Send the prompt and the schema.
@@ -395,16 +458,20 @@
       opts.onAttempt && opts.onAttempt(attempt, out.errors.slice());
       let r;
       try {
-        r = await prov.stream(o, messages, function (chunk, full) {
+        r = await streamWithFallback(opts.provider, o, messages, function (chunk, full) {
           if (attempt === 1 && out.firstTokenMs == null) out.firstTokenMs = Date.now() - t0;
           opts.onDelta && opts.onDelta(chunk, full, attempt);
-        });
+        }, opts.onStatus);
+        // If the backup model answered, keep using it for a schema retry, and bill it correctly.
+        if (r.model !== o.model) { o.model = r.model; out.model = r.model; out.fellBack = true; }
       } catch (e) {
         out.errors = [(e && e.message) || String(e)];
         out.fatal = true; // network/auth/HTTP failure: not a validation failure, don't retry
         out.status = e && e.status;            // HTTP status if there was one
         out.rateLimited = (e && e.status) === 429; // transient: caller may back off and retry
         out.retryAfterMs = e && e.retryAfterMs; // server-suggested wait, if any
+        out.busy = !!(e && e.busy);            // still overloaded after busy-retries and the backup model
+        if (e && e.name === 'AbortError') throw e; // Stop pressed: let the caller show "stopped"
         break;
       }
       out.usage.inputTokens += r.usage.inputTokens;
@@ -422,7 +489,7 @@
       messages.push({ role: 'user', text: opts.buildRetryPrompt(errs) });
     }
     out.latencyMs = Date.now() - t0;
-    out.cost = cost(model, out.usage);
+    out.cost = cost(out.model, out.usage);
     return out;
   }
 
@@ -471,8 +538,8 @@
     const model = opts.model || prov.defaultModel;
     const o = { model: model, apiKey: opts.apiKey, signal: opts.signal, fetch: opts.fetch, system: opts.system, json: false, search: !!opts.search };
     const t0 = Date.now();
-    const r = await prov.stream(o, opts.messages, opts.onDelta);
-    return { text: r.text, sources: r.sources || [], usage: r.usage, cost: cost(model, r.usage), latencyMs: Date.now() - t0, model: model, provider: opts.provider };
+    const r = await streamWithFallback(opts.provider, o, opts.messages, opts.onDelta, opts.onStatus);
+    return { text: r.text, sources: r.sources || [], usage: r.usage, cost: cost(r.model, r.usage), latencyMs: Date.now() - t0, model: r.model, fellBack: !!r.fellBack, provider: opts.provider };
   }
 
   // simplify(): one-shot rewrite for the widget's Simplify button. No JSON schema — it's plain text in, plain text out.
@@ -487,7 +554,8 @@
     NOTE_SCHEMA: NOTE_SCHEMA, CAPTION_SCHEMA: CAPTION_SCHEMA, BOARD_SCHEMA: BOARD_SCHEMA, TAGS_BATCH_SCHEMA: TAGS_BATCH_SCHEMA,
     validate: validate, extractJson: extractJson,
     analyze: analyze, caption: caption, analyzeBoard: analyzeBoard, chat: chat, simplify: simplify, tagBatch: tagBatch,
-    PROVIDERS: PROVIDERS, PRICING: PRICING, cost: cost, SYSTEM: SYSTEM
+    PROVIDERS: PROVIDERS, PRICING: PRICING, cost: cost, SYSTEM: SYSTEM,
+    FALLBACK_MODELS: FALLBACK_MODELS, BUSY_RETRY_DELAYS_MS: BUSY_RETRY_DELAYS_MS, isBusy: isBusy
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ShelfLLM = api;

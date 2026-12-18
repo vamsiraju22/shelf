@@ -64,6 +64,7 @@
     function start() { if (!raf) { last = now(); raf = sched(tick); } }
     return {
       feed(full) { target = full; start(); },
+      reset() { target = ''; shown = 0; carry = 0; },   // a busy-retry restarts the reply from the first letter
       finish(full) { if (full != null) target = full; ended = true; start(); return new Promise(res => { done = res; }); },
       stop() { if (raf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(raf); raf = null; ended = true; if (done) done(); }
     };
@@ -229,11 +230,12 @@
     q('aiStatus').textContent = '— thinking…';
     try {
       const out = await L.analyze({
-        provider: cfg.provider, apiKey, model: (cfg.models || {})[cfg.provider], note: current.text, signal: ctrl.signal
+        provider: cfg.provider, apiKey, model: (cfg.models || {})[cfg.provider], note: current.text, signal: ctrl.signal,
+        onStatus: (s) => { q('aiStatus').textContent = '— ' + s.message; }
       });
       if (out.ok) {
         current.result = out.data;
-        q('aiStatus').textContent = '';
+        q('aiStatus').textContent = out.fellBack ? '— answered by backup model ' + out.model : '';
         await showResult(out.data);
         q('aiApply').disabled = false;
       } else {
@@ -407,7 +409,7 @@
     if (m.kind === 'error') return '<div class="sb-errmsg">' + esc(m.text) + '</div>';
     if (m.kind === 'summary') {
       const sTxt = m.disp != null ? m.disp : m.text;
-      return '<div class="ai-h">Summary</div><p>' + (sTxt ? esc(sTxt) + (m.disp != null ? '<span class="sb-caret"></span>' : '') : '<span class="ai-dim">Reading the board…</span>') + '</p>' +
+      return '<div class="ai-h">Summary</div><p>' + (sTxt ? esc(sTxt) + (m.disp != null ? '<span class="sb-caret"></span>' : '') : '<span class="ai-dim">' + esc(m.status || 'Reading the board…') + '</span>') + '</p>' +
         ((m.topics || []).length ? '<div class="ai-h">Topics covered</div><div>' + m.topics.map(t => '<span class="sb-tg">' + esc(t) + '</span>').join('') + '</div>' : '') +
         ((m.takeaways || []).length ? '<div class="ai-h">Key takeaways</div><ul>' + m.takeaways.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '') +
         (m.meta ? '<div class="sb-meta">' + esc(m.meta) + '</div>' : '');
@@ -509,7 +511,8 @@
       provider: cfg.provider, apiKey: cfg.keys[cfg.provider], model: (cfg.models || {})[cfg.provider], signal: ctl.signal,
       system: ASK_SYSTEM + '\n\nCARDS (' + cards.length + '):\n' + buildAskContext(cards),
       messages: hist.concat([{ role: 'user', text: question }]), search: useSearch,
-      onDelta: (c, full) => { m.text = full; pc.feed(full); }
+      onDelta: (c, full) => { m.text = full; pc.feed(full); },
+      onStatus: (s) => { pc.reset(); m.text = ''; m.disp = null; m.status = s.message; paint(); }
     });
     let ok = false;
     try {
@@ -526,7 +529,7 @@
       m.text = out.text;
       await pc.finish(out.text);            // let the last words type out before the sources and cost appear
       m.disp = null; m.sources = out.sources || [];
-      m.meta = (L.PROVIDERS[cfg.provider] ? L.PROVIDERS[cfg.provider].label : '') + (out.cost != null ? ' · $' + out.cost.toFixed(4) : '') + extra;
+      m.meta = (L.PROVIDERS[cfg.provider] ? L.PROVIDERS[cfg.provider].label : '') + (out.fellBack ? ' · backup model ' + out.model : '') + (out.cost != null ? ' · $' + out.cost.toFixed(4) : '') + extra;
       delete m.status; ok = true;
     } catch (e) {
       pc.stop(); m.disp = null;
@@ -554,24 +557,28 @@
       const items = raw.map(boardItemForModel);
       const images = await collectBoardImages(raw, 6);
       const model = (cfg.models || {})[cfg.provider];
-      const analysis = await L.analyzeBoard({ provider: cfg.provider, apiKey: cfg.keys[cfg.provider], model, note: JSON.stringify(items), images, signal: ctl.signal });
+      const showStatus = (s) => { m.status = s.message; if (board.id === bid) repaint(m); };
+      const analysis = await L.analyzeBoard({ provider: cfg.provider, apiKey: cfg.keys[cfg.provider], model, note: JSON.stringify(items), images, signal: ctl.signal, onStatus: showStatus });
       if (analysis.fatal || !analysis.ok) throw Object.assign(new Error(analysis.fatal ? analysis.errors[0] : 'Couldn’t read the board automatically.'), { status: analysis.status });
       const topics = analysis.data.themes || [], takeaways = analysis.data.highlights || [];
       const pc = pacer((t) => { if (board.id === bid) { m.disp = t; repaint(m); } });
       sumPacer = pc;
+      delete m.status;
       const out = await L.chat({
-        provider: cfg.provider, apiKey: cfg.keys[cfg.provider], model, signal: ctl.signal,
+        // if the main model was busy and the backup answered, keep using the backup for the prose summary too
+        provider: cfg.provider, apiKey: cfg.keys[cfg.provider], model: analysis.model || model, signal: ctl.signal,
         system: 'You are Shelf’s board assistant. Be warm, concise, and specific to what is actually on the board.',
         messages: [{ role: 'user', text: 'Structured analysis of my whiteboard (JSON): ' + JSON.stringify(analysis.data) + '\n\nWrite a short, friendly 2-4 sentence summary of what is on this board. Plain prose, no markdown, no JSON.' }],
-        onDelta: (c, full) => { m.text = full; pc.feed(full); }
+        onDelta: (c, full) => { m.text = full; pc.feed(full); },
+        onStatus: (s) => { pc.reset(); m.text = ''; m.disp = null; showStatus(s); }
       });
-      m.text = out.text;
+      m.text = out.text; delete m.status;
       await pc.finish(out.text); m.disp = null; repaint(m);
       // then the topics and takeaways appear one after the other, so the summary reads first
       const sleep = (ms) => new Promise(r => setTimeout(r, ms));
       await sleep(250); m.topics = topics; if (board.id === bid) repaint(m);
       await sleep(350); m.takeaways = takeaways; if (board.id === bid) repaint(m);
-      m.meta = (L.PROVIDERS[cfg.provider] ? L.PROVIDERS[cfg.provider].label : '') + (out.cost != null ? ' · $' + out.cost.toFixed(4) : '');
+      m.meta = (L.PROVIDERS[cfg.provider] ? L.PROVIDERS[cfg.provider].label : '') + ((analysis.fellBack || out.fellBack) ? ' · backup model ' + out.model : '') + (out.cost != null ? ' · $' + out.cost.toFixed(4) : '');
       ok = true;
     } catch (e) {
       if (sumPacer) sumPacer.stop(); m.disp = null;
