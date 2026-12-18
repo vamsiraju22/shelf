@@ -1,7 +1,11 @@
-# Shelf v9.2.2
+# Shelf v9.2.3
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
+
+## v9.2.3
+
+- Board AI panel reads top-down: **Summary**, then **Topics covered** (chips), then **Key takeaways** (the bullet list, now labelled).
 
 ## v9.2.2
 

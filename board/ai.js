@@ -233,10 +233,12 @@
         <button class="ai-btn ai-pri" id="abSummarizeBtn">Summarise this board</button>
         <span id="abStatus" class="ai-dim"></span>
       </div>
-      <div class="ai-chips" id="abChips"></div>
-      <ul class="ai-card" id="abHighlights" style="display:none"></ul>
       <div class="ai-lbl">Summary</div>
       <div class="ai-prose" id="abSummary"></div>
+      <div class="ai-lbl" id="abTopicsLbl" style="display:none">Topics covered</div>
+      <div class="ai-chips" id="abChips"></div>
+      <div class="ai-lbl" id="abTakeLbl" style="display:none">Key takeaways <span class="ai-dim">— the main points from your cards</span></div>
+      <ul class="ai-card" id="abHighlights" style="display:none"></ul>
       <div class="ai-sep"></div>
       <div class="ai-lbl">Ask a question about this board</div>
       <div class="ai-scope">Look at <select id="abScope"><option value="all">the whole board</option><option value="sel">only selected cards</option></select><span id="abScopeInfo" class="ai-dim"></span><span class="ai-sp"></span><label class="ai-web"><input type="checkbox" id="abWeb"> Search the web</label></div>
@@ -280,7 +282,7 @@
     if (boardCtrl) boardCtrl.abort();
     boardCtrl = new AbortController();
     q2('abSummarizeBtn').disabled = true;
-    q2('abSummary').textContent = ''; q2('abChips').innerHTML = ''; q2('abHighlights').innerHTML = ''; q2('abHighlights').style.display = 'none'; q2('abLog').innerHTML = '';
+    q2('abSummary').textContent = ''; q2('abChips').innerHTML = ''; q2('abHighlights').innerHTML = ''; q2('abHighlights').style.display = 'none'; q2('abTopicsLbl').style.display = 'none'; q2('abTakeLbl').style.display = 'none'; q2('abLog').innerHTML = '';
     q2('abStatus').textContent = '— reading the board…';
     // Collect a few actual screenshots so the model can SEE them, not just their titles.
     const images = await collectBoardImages(raw, 6);
@@ -310,7 +312,7 @@
       'Structured analysis of my whiteboard (JSON): ' + JSON.stringify(boardCtx) +
       '\n\nWrite a short, friendly 2-4 sentence summary of what is on this board. Plain prose, no markdown, no JSON.' }];
     q2('abChips').innerHTML = boardCtx.themes.map(t => '<span>' + esc(t) + '</span>').join('');
-    q2('abHighlights').style.display = ''; q2('abHighlights').innerHTML = boardCtx.highlights.map(h => '<li>' + esc(h) + '</li>').join('');
+    q2('abTopicsLbl').style.display = ''; q2('abTakeLbl').style.display = ''; q2('abHighlights').style.display = ''; q2('abHighlights').innerHTML = boardCtx.highlights.map(h => '<li>' + esc(h) + '</li>').join('');
     q2('abStatus').textContent = '— streaming summary…';
     const tw = typewriter(q2('abSummary'), { scroll: true });
     try {
@@ -513,7 +515,7 @@
       const selN = boardGetCards ? boardGetCards().filter(c => c.selected).length : 0;
       q2('abScope').value = 'all'; q2('abWeb').checked = cfg.webSearch !== false;
       q2('abScopeInfo').textContent = selN ? '(' + selN + ' selected — switch to use only those)' : '';
-      q2('abSummary').textContent = ''; q2('abChips').innerHTML = ''; q2('abHighlights').innerHTML = ''; q2('abHighlights').style.display = 'none';
+      q2('abSummary').textContent = ''; q2('abChips').innerHTML = ''; q2('abHighlights').innerHTML = ''; q2('abHighlights').style.display = 'none'; q2('abTopicsLbl').style.display = 'none'; q2('abTakeLbl').style.display = 'none';
       q2('abLog').innerHTML = ''; q2('abStatus').textContent = '';
       root2.classList.remove('ai-hide');
       q2(cfg.keys[cfg.provider] ? 'abSummarizeBtn' : 'abKey').focus();
