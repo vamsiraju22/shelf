@@ -1,7 +1,13 @@
-# Shelf v9.1.0
+# Shelf v9.2.0
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
+
+## v9.2.0 — Ask no longer stops at "I'm not sure"
+
+- The Ask prompt is board-first, not board-only: your cards personalise and ground the answer (cited `C#`), but a thin board no longer ends in "not sure". The model answers the question fully and keeps the two sources separate: **Answer → From your board → Going deeper (general knowledge) → Try next**.
+- **Search the web** (checkbox, on by default): Gemini uses Google Search grounding, Claude uses its web-search tool. The query is built from your question plus the board's topic, and the sources are listed under the answer as links.
+- Longer answers allowed (2048 tokens) so explanations aren't cut off.
 
 ## v9.1.0 — tags on every card + smarter Ask
 

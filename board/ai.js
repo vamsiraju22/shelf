@@ -239,7 +239,7 @@
       <div class="ai-prose" id="abSummary"></div>
       <div class="ai-sep"></div>
       <div class="ai-lbl">Ask a question about this board</div>
-      <div class="ai-scope">Look at <select id="abScope"><option value="all">the whole board</option><option value="sel">only selected cards</option></select><span id="abScopeInfo" class="ai-dim"></span></div>
+      <div class="ai-scope">Look at <select id="abScope"><option value="all">the whole board</option><option value="sel">only selected cards</option></select><span id="abScopeInfo" class="ai-dim"></span><span class="ai-sp"></span><label class="ai-web"><input type="checkbox" id="abWeb"> Search the web</label></div>
       <div class="ai-log" id="abLog"></div>
       <div class="ai-ask-row">
         <input id="abAskInput" placeholder="e.g. what have I saved about budgets?" autocomplete="off">
@@ -333,31 +333,31 @@
   // The model reads the real cards (numbered C1, C2, …), not a lossy summary, and answers in a
   // fixed, skimmable layout with clickable [C#] citations that jump to the card on the canvas.
   const ASK_SYSTEM =
-    'You are Shelf’s research assistant. The user keeps notes, highlights, links and screenshots on a whiteboard. ' +
-    'Their cards are listed below as [C1], [C2], … and are your ONLY source of facts.\n\n' +
-    'GROUNDING\n' +
-    '- Answer from the cards. Never invent facts, numbers, dates, prices, names or URLs.\n' +
-    '- Cite the card behind every claim with its tag, e.g. [C3] or [C2][C7]. Never cite a card that does not support the claim.\n' +
-    '- If the cards only partly answer, give what they do say, then state plainly what is missing. If they say nothing relevant, say so in one sentence, then offer general guidance clearly labelled "General knowledge (not from your board)".\n' +
-    '- If cards disagree, show both sides and name the cards.\n' +
-    '- Screenshot/image cards have no readable text; only use their title/note, and say when an image might hold the answer.\n\n' +
+    'You are Shelf’s research assistant, as capable and helpful as a top general AI assistant. The user keeps notes, ' +
+    'highlights, links and screenshots on a whiteboard. Their cards are listed below as [C1], [C2], … Use them to personalise ' +
+    'and ground your answer, but you are NOT limited to them: answer the question properly even when the board covers it only thinly or not at all.\n\n' +
+    'HOW TO USE THE BOARD\n' +
+    '- Treat the cards as what the user already knows and cares about. Say what their own notes cover, citing the card, e.g. [C3] or [C2][C7]. Never cite a card that does not support the claim.\n' +
+    '- Facts, numbers, dates, prices, names and quotes that you attribute to the board must really be in the cards. Never invent card content.\n' +
+    '- If cards disagree, show both and name them. Notice what the board is missing and say so briefly.\n' +
+    '- Use the board to infer the user’s level and context (course, trip, project) and pitch the explanation to it.\n' +
+    '- Screenshot/image cards have no readable text; use only their title/note.\n\n' +
+    'HOW TO USE YOUR OWN KNOWLEDGE\n' +
+    '- Never reply that you are "not sure" or cannot answer just because the board is thin. Give the best complete answer you can.\n' +
+    '- Keep the two sources visibly separate: board-based claims carry [C#]; anything from your general knowledge or the web has no [C#].\n' +
+    '- If web search is available, use it for anything recent, specific or uncertain. Build the search query from the question plus the board’s topic. Prefer reliable sources and never invent URLs.\n\n' +
     'FIT THE QUESTION\n' +
-    '- Find/list: list every matching card, one line each.\n' +
-    '- Summarise: group into 2-4 themes, not card by card.\n' +
-    '- Compare: one short bullet per option (strengths, weaknesses), then a one-line verdict.\n' +
-    '- Decide/recommend: give a clear pick first, then the reasons and the trade-off. Mark your own judgement as "My take".\n' +
-    '- Plan/next steps: 3-6 ordered, concrete steps.\n' +
-    '- Casual or unrelated question: answer in 1-2 lines and say it is not from the board.\n\n' +
+    '- Concept ("what is X"): plain definition first, then how it works with a concrete example or analogy, then why it matters.\n' +
+    '- Find/list: list every matching card, one line each. Summarise: 2-4 themes. Compare: a bullet per option, then a verdict.\n' +
+    '- Decide/recommend: a clear pick first, then reasons and the trade-off. Plan/next steps: 3-6 ordered, concrete steps.\n\n' +
     'STYLE\n' +
-    '- Write for a smart reader who is not an expert: plain words, short sentences, define any jargon in a few words.\n' +
-    '- Lead with the answer. No greeting, no restating the question, no filler, no apologies.\n' +
-    '- Keep it under about 170 words unless the user asks for more detail.\n' +
-    '- Use **bold** only for key terms or names. No tables, no headings with #, no code blocks.\n\n' +
-    'FORMAT (use exactly these labels, each on its own line, and skip a section only if it would be empty)\n' +
-    'ANSWER: one to two sentences that fully answer the question.\n' +
-    'KEY POINTS:\n- up to 5 short bullets, each ending with its [C#] citation(s)\n' +
-    'NOT ON YOUR BOARD: one line on anything the question needs that no card covers (omit if nothing is missing).\n' +
-    'TRY NEXT: up to 2 short follow-up questions the cards could answer, as "- question?" bullets.';
+    '- Plain words for a smart non-expert; define jargon in a few words. Lead with the answer. No greeting, no restating the question, no filler.\n' +
+    '- Be complete but tight: usually 120-250 words. Use **bold** only for key terms. No tables, no # headings, no code blocks.\n\n' +
+    'FORMAT (these labels, each on its own line; omit a section only if empty)\n' +
+    'ANSWER: a direct, complete answer in 2-4 sentences.\n' +
+    'FROM YOUR BOARD:\n- bullets, each ending with its [C#]. If nothing relevant is saved, write one line: "Nothing saved on this yet."\n' +
+    'GOING DEEPER:\n- up to 4 bullets of useful detail, an example or an analogy from general knowledge/web (no [C#]).\n' +
+    'TRY NEXT:\n- up to 2 short follow-up questions.';
 
   function buildAskContext(cards) {
     let used = 0; const lines = [];
@@ -382,7 +382,7 @@
       .replace(/\[C(\d+)\]/g, (m, n) => cards[+n - 1] ? '<span class="ai-cite" data-i="' + n + '" title="' + esc(cards[+n - 1].title || cards[+n - 1].text.slice(0, 60)) + '">C' + n + '</span>' : m);
     lines.forEach(raw => {
       const l = raw.trim(); if (!l) return;
-      const h = l.match(/^(ANSWER|KEY POINTS|NOT ON YOUR BOARD|TRY NEXT)\s*:\s*(.*)$/i);
+      const h = l.match(/^(ANSWER|FROM YOUR BOARD|GOING DEEPER|KEY POINTS|NOT ON YOUR BOARD|TRY NEXT)\s*:\s*(.*)$/i);
       if (h) { close(); html += '<div class="ai-h">' + esc(h[1].toLowerCase().replace(/^./, c => c.toUpperCase())) + '</div>'; if (h[2]) html += '<p>' + inline(h[2]) + '</p>'; return; }
       const b = l.match(/^(?:[-•*]|\d+[.)])\s+(.*)$/);
       if (b) { if (!list) { html += '<ul>'; list = true; } html += '<li>' + inline(b[1]) + '</li>'; return; }
@@ -397,6 +397,10 @@
   q2('abEx').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { q2('abAskInput').value = b.textContent; askBoard(); } });
   q2('abLog').addEventListener('click', e => { const c = e.target.closest('.ai-cite'); if (c && boardFocus) { const cd = (c.closest('[data-cards]') || {}).__cards; if (cd && cd[+c.dataset.i - 1]) boardFocus(cd[+c.dataset.i - 1].id); } });
 
+  q2('abWeb').addEventListener('change', () => { cfg.webSearch = q2('abWeb').checked; saveCfg(); });
+  const srcHtml = (src) => src && src.length
+    ? '<div class="ai-h">Web sources</div><ul class="ai-src-list">' + src.slice(0, 6).filter(x => /^https?:\/\//i.test(x.url)).map(x => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc((x.title || x.url).slice(0, 70)) + '</a></li>').join('') + '</ul>'
+    : '';
   let qaChat = [];
   async function askBoard() {
     const question = q2('abAskInput').value.trim();
@@ -418,15 +422,16 @@
     const ansEl = row.querySelector('.ai-qa-a');
     qaChat.push({ role: 'user', text: question });
     let pending = false, latest = '';
-    const paint = () => { pending = false; ansEl.innerHTML = renderAnswer(latest, cards); if (ansEl.scrollIntoView) ansEl.scrollIntoView({ block: 'nearest' }); };
+    let srcs = [];
+    const paint = () => { pending = false; ansEl.innerHTML = renderAnswer(latest, cards) + srcHtml(srcs); if (ansEl.scrollIntoView) ansEl.scrollIntoView({ block: 'nearest' }); };
     try {
       const out = await L.chat({
         provider: cfg.provider, apiKey, model: (cfg.models || {})[cfg.provider], signal: boardCtrl.signal,
         system: ASK_SYSTEM + '\n\nCARDS (' + cards.length + '):\n' + buildAskContext(cards),
-        messages: qaChat.slice(-8),
+        messages: qaChat.slice(-8), search: !!q2('abWeb').checked,
         onDelta: (c, full) => { latest = full; if (!pending) { pending = true; requestAnimationFrame(paint); } }
       });
-      latest = out.text; paint();
+      latest = out.text; srcs = out.sources || []; paint();
       qaChat.push({ role: 'assistant', text: out.text });
       q2('abStatus').textContent = out.cost != null ? '— $' + out.cost.toFixed(5) : '';
     } catch (e) {
@@ -486,7 +491,7 @@
       boardGetItems = opts.getItems; boardGetCards = opts.getCards || null; boardFocus = opts.focus || null;
       boardCtx = null; boardChat = []; qaChat = [];
       const selN = boardGetCards ? boardGetCards().filter(c => c.selected).length : 0;
-      q2('abScope').value = 'all';
+      q2('abScope').value = 'all'; q2('abWeb').checked = cfg.webSearch !== false;
       q2('abScopeInfo').textContent = selN ? '(' + selN + ' selected — switch to use only those)' : '';
       q2('abSummary').textContent = ''; q2('abChips').innerHTML = ''; q2('abHighlights').innerHTML = ''; q2('abHighlights').style.display = 'none';
       q2('abLog').innerHTML = ''; q2('abStatus').textContent = '';

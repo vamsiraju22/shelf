@@ -268,7 +268,7 @@
   // messages: [{role:'user'|'assistant', text}]
   async function streamAnthropic(o, messages, onDelta) {
     const body = {
-      model: o.model, max_tokens: 1024, stream: true, system: o.system,
+      model: o.model, max_tokens: o.json === false ? 2048 : 1024, stream: true, system: o.system,
       output_config: { effort: 'low' },
       messages: messages.map(function (m) {
         if (!m.images || !m.images.length) return { role: m.role, content: m.text };
@@ -280,6 +280,7 @@
         return { role: m.role, content: content };
       })
     };
+    if (o.search) body.tools = [{ type: 'web_search_20260318', name: 'web_search', max_uses: 3 }];
     const res = await (o.fetch || fetch)('https://api.anthropic.com/v1/messages', {
       method: 'POST', signal: o.signal,
       headers: {
@@ -292,8 +293,11 @@
     });
     if (!res.ok) throw await httpError(res);
     let text = '', inT = 0, outT = 0, stop = null;
+    const sources = [];
     await readSSE(res, function (data) {
       let ev; try { ev = JSON.parse(data); } catch (e) { return; }
+      if (ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'web_search_tool_result' && Array.isArray(ev.content_block.content))
+        ev.content_block.content.forEach(function (r) { if (r && r.url && !sources.some(function (x) { return x.url === r.url; })) sources.push({ url: r.url, title: r.title || r.url }); });
       if (ev.type === 'message_start' && ev.message && ev.message.usage) inT = ev.message.usage.input_tokens || 0;
       else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') { text += ev.delta.text; onDelta && onDelta(ev.delta.text, text); }
       else if (ev.type === 'message_delta') {
@@ -301,7 +305,7 @@
         if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
       } else if (ev.type === 'error') throw new Error('Stream error: ' + ((ev.error && ev.error.message) || 'unknown'));
     });
-    return { text: text, usage: { inputTokens: inT, outputTokens: outT }, stop: stop };
+    return { text: text, usage: { inputTokens: inT, outputTokens: outT }, stop: stop, sources: sources };
   }
 
   // Gemini 3.x replaced the numeric thinkingBudget with a named thinkingLevel.
@@ -315,7 +319,7 @@
   }
 
   async function streamGemini(o, messages, onDelta) {
-    const genCfg = { maxOutputTokens: 1024, thinkingConfig: thinkingConfigFor(o.model) };
+    const genCfg = { maxOutputTokens: o.json ? 1024 : 2048, thinkingConfig: thinkingConfigFor(o.model) };
     // Only force JSON MIME type for schema-validated calls; plain chat/simplify return prose.
     if (o.json) genCfg.responseMimeType = 'application/json';
     const body = {
@@ -330,6 +334,7 @@
       generationConfig: genCfg
     };
     if (o.system) body.systemInstruction = { parts: [{ text: o.system }] };
+    if (o.search) body.tools = [{ google_search: {} }];   // Google Search grounding
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(o.model) + ':streamGenerateContent?alt=sse';
     const res = await (o.fetch || fetch)(url, {
       method: 'POST', signal: o.signal,
@@ -338,18 +343,22 @@
     });
     if (!res.ok) throw await httpError(res);
     let text = '', inT = 0, outT = 0, stop = null;
+    const sources = [];
     await readSSE(res, function (data) {
       let ev; try { ev = JSON.parse(data); } catch (e) { return; }
       if (ev.error) throw new Error('Stream error: ' + (ev.error.message || JSON.stringify(ev.error)));
       const c = ev.candidates && ev.candidates[0];
       if (c && c.content && c.content.parts) c.content.parts.forEach(function (p) { if (p.text && !p.thought) { text += p.text; onDelta && onDelta(p.text, text); } });
       if (c && c.finishReason) stop = c.finishReason;
+      if (c && c.groundingMetadata && c.groundingMetadata.groundingChunks) c.groundingMetadata.groundingChunks.forEach(function (g) {
+        const w = g && g.web; if (w && w.uri && !sources.some(function (x) { return x.url === w.uri; })) sources.push({ url: w.uri, title: w.title || w.uri });
+      });
       if (ev.usageMetadata) {
         inT = ev.usageMetadata.promptTokenCount || inT;
         outT = (ev.usageMetadata.candidatesTokenCount || 0) + (ev.usageMetadata.thoughtsTokenCount || 0);
       }
     });
-    return { text: text, usage: { inputTokens: inT, outputTokens: outT }, stop: stop };
+    return { text: text, usage: { inputTokens: inT, outputTokens: outT }, stop: stop, sources: sources };
   }
 
   const PROVIDERS = {
@@ -460,10 +469,10 @@
     const prov = PROVIDERS[opts.provider];
     if (!prov) throw new Error('Unknown provider: ' + opts.provider);
     const model = opts.model || prov.defaultModel;
-    const o = { model: model, apiKey: opts.apiKey, signal: opts.signal, fetch: opts.fetch, system: opts.system, json: false };
+    const o = { model: model, apiKey: opts.apiKey, signal: opts.signal, fetch: opts.fetch, system: opts.system, json: false, search: !!opts.search };
     const t0 = Date.now();
     const r = await prov.stream(o, opts.messages, opts.onDelta);
-    return { text: r.text, usage: r.usage, cost: cost(model, r.usage), latencyMs: Date.now() - t0, model: model, provider: opts.provider };
+    return { text: r.text, sources: r.sources || [], usage: r.usage, cost: cost(model, r.usage), latencyMs: Date.now() - t0, model: model, provider: opts.provider };
   }
 
   // simplify(): one-shot rewrite for the widget's Simplify button. No JSON schema — it's plain text in, plain text out.

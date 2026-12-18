@@ -290,3 +290,5 @@ button:focus-visible,select:focus-visible{outline:2px solid #111;outline-offset:
 .ai-ex{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
 .ai-ex button{border:1px solid #D3D1C7;background:#fff;border-radius:99px;padding:3px 9px;font-size:11px;cursor:pointer}
 .ai-ex button:hover{background:#F3F2EE}
+.ai-web{display:flex;gap:4px;align-items:center;cursor:pointer;font-size:11px}
+.ai-src-list{font-size:11px}.ai-src-list a{color:#185FA5}
