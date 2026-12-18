@@ -89,6 +89,20 @@ function updateBoardLabel() {
 }
 
 // ── Card factory ──────────────────────────────────────────────────────────────
+// Tags are drawn by only some card layouts (text, link, template, image). For the rest
+// (notes, highlights) add the same chip row so tags - AI or manual - show on every card.
+function ensureTagRow(el, d) {
+  const tags=(d.tags||[]).filter(Boolean);
+  const old=el.querySelector(':scope > .card-body > .card-tags.tags-extra');
+  if (old) old.remove();
+  if (!tags.length || el.querySelector('.card-tags')) return;
+  const body=el.querySelector(':scope > .card-body'); if (!body) return;
+  const row=document.createElement('div');
+  row.className='card-tags tags-extra';
+  row.innerHTML=tags.map(t=>`<span class="ctag ${esc(t)}">${esc(t)}</span>`).join('');
+  body.appendChild(row);
+}
+
 function makeCard(item, animate) {
   const el = document.createElement('div');
   el.className = 'card';
@@ -100,6 +114,7 @@ function makeCard(item, animate) {
   if (item.bgColor) el.style.background = item.bgColor;
 
   el.innerHTML = buildInner(item);
+  ensureTagRow(el, item);
 
   const rh = document.createElement('div');
   rh.className = 'rhandle';
@@ -1046,6 +1061,7 @@ function rebuildCard(id) {
   const acts=el.querySelector('.cactions');
   while(el.firstChild) el.removeChild(el.firstChild);
   el.insertAdjacentHTML('afterbegin',buildInner(data));
+  ensureTagRow(el,data);
   el.appendChild(rh); el.appendChild(acts);
   el.style.background=data.bgColor||'';
   persist(id);
@@ -1066,8 +1082,32 @@ world.addEventListener('click', e => {
 // ── Board modal ───────────────────────────────────────────────────────────────
 document.getElementById('boardSelBtn').addEventListener('click',()=>{renderBmList();document.getElementById('bmodal').classList.add('on');});
 document.getElementById('aiBoardBtn').addEventListener('click',()=>{
-  window.ShelfAI.openBoard({ getItems: () => Object.values(cards).map(c=>c.data) });
+  window.ShelfAI.openBoard(boardAIOpts());
 });
+
+// What the board's Ask panel can see: every text card (or just the selected ones), numbered.
+function boardAIOpts(){
+  return {
+    getItems: () => Object.values(cards).map(c=>c.data),
+    getCards: () => {
+      const sel=new Set([...(multi||[]), ...(selected&&cards[selected]?[selected]:[])].filter(id=>cards[id]));
+      return Object.values(cards).map(c=>c.data).filter(d=>d.type!=='frame')
+        .sort((a,b)=>((a.y||0)-(b.y||0))||((a.x||0)-(b.x||0)))
+        .map(d=>({ id:d.id, type:d.type||'note', title:(d.title||'').slice(0,100), text:cardPlainText(d).slice(0,700),
+                   tags:(d.tags||[]).filter(Boolean), source:d.sourceTitle||d.sourceUrl||'', selected:sel.has(d.id) }));
+    },
+    focus: focusCard
+  };
+}
+function focusCard(id){
+  const c=cards[id]; if(!c) return;
+  const rect=canvas.getBoundingClientRect();
+  const d=c.data, h=c.el.offsetHeight||180;
+  vp.x=rect.width/2-((d.x||0)+(d.w||280)/2)*vp.scale;
+  vp.y=rect.height/2-((d.y||0)+h/2)*vp.scale;
+  applyVp(); select(id);
+  c.el.animate([{boxShadow:'0 0 0 0 rgba(83,74,183,.7)'},{boxShadow:'0 0 0 14px rgba(83,74,183,0)'}],{duration:900,iterations:2});
+}
 
 // ── AI tag all: read every untagged card and add tags, so search works board-wide ──
 let tagging=false;
@@ -1080,7 +1120,7 @@ async function aiTagAll(){
     return cardPlainText(d).trim().length>=10;                 // skip too-short/empty (e.g. image-only)
   });
   if(!targets.length){ notify('Nothing to tag — every card is already tagged or too short'); return; }
-  if(!(await window.ShelfAI.hasKey())){ notify('Add your AI API key in ✨ AI first'); window.ShelfAI.openBoard({ getItems:()=>Object.values(cards).map(c=>c.data) }); return; }
+  if(!(await window.ShelfAI.hasKey())){ notify('Add your AI API key in ✨ AI first'); window.ShelfAI.openBoard(boardAIOpts()); return; }
 
   tagging=true;
   const btn=document.getElementById('tagAllBtn'); const label=btn.innerHTML; btn.disabled=true;

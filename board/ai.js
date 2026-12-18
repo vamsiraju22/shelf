@@ -239,11 +239,13 @@
       <div class="ai-prose" id="abSummary"></div>
       <div class="ai-sep"></div>
       <div class="ai-lbl">Ask a question about this board</div>
+      <div class="ai-scope">Look at <select id="abScope"><option value="all">the whole board</option><option value="sel">only selected cards</option></select><span id="abScopeInfo" class="ai-dim"></span></div>
       <div class="ai-log" id="abLog"></div>
       <div class="ai-ask-row">
         <input id="abAskInput" placeholder="e.g. what have I saved about budgets?" autocomplete="off">
         <button class="ai-btn" id="abAskBtn">Ask</button>
       </div>
+      <div class="ai-ex" id="abEx"></div>
     </div>
   </div>`);
   document.body.appendChild(root2);
@@ -259,7 +261,7 @@
   q2('abKey').addEventListener('input', () => applyKeyInput(q2('abKey')));
   q2('abKey').addEventListener('change', () => applyKeyInput(q2('abKey')));
 
-  let boardGetItems = null, boardCtx = null, boardChat = [];
+  let boardGetItems = null, boardGetCards = null, boardFocus = null, boardCtx = null, boardChat = [];
   function closeBoard() { if (boardCtrl) { boardCtrl.abort(); boardCtrl = null; } root2.classList.add('ai-hide'); }
   q2('abClose').addEventListener('click', closeBoard);
   root2.addEventListener('mousedown', e => { if (e.target === root2) closeBoard(); });
@@ -327,33 +329,108 @@
     }
   });
 
+  // ── Ask the board ───────────────────────────────────────────────────────────
+  // The model reads the real cards (numbered C1, C2, …), not a lossy summary, and answers in a
+  // fixed, skimmable layout with clickable [C#] citations that jump to the card on the canvas.
+  const ASK_SYSTEM =
+    'You are Shelf’s research assistant. The user keeps notes, highlights, links and screenshots on a whiteboard. ' +
+    'Their cards are listed below as [C1], [C2], … and are your ONLY source of facts.\n\n' +
+    'GROUNDING\n' +
+    '- Answer from the cards. Never invent facts, numbers, dates, prices, names or URLs.\n' +
+    '- Cite the card behind every claim with its tag, e.g. [C3] or [C2][C7]. Never cite a card that does not support the claim.\n' +
+    '- If the cards only partly answer, give what they do say, then state plainly what is missing. If they say nothing relevant, say so in one sentence, then offer general guidance clearly labelled "General knowledge (not from your board)".\n' +
+    '- If cards disagree, show both sides and name the cards.\n' +
+    '- Screenshot/image cards have no readable text; only use their title/note, and say when an image might hold the answer.\n\n' +
+    'FIT THE QUESTION\n' +
+    '- Find/list: list every matching card, one line each.\n' +
+    '- Summarise: group into 2-4 themes, not card by card.\n' +
+    '- Compare: one short bullet per option (strengths, weaknesses), then a one-line verdict.\n' +
+    '- Decide/recommend: give a clear pick first, then the reasons and the trade-off. Mark your own judgement as "My take".\n' +
+    '- Plan/next steps: 3-6 ordered, concrete steps.\n' +
+    '- Casual or unrelated question: answer in 1-2 lines and say it is not from the board.\n\n' +
+    'STYLE\n' +
+    '- Write for a smart reader who is not an expert: plain words, short sentences, define any jargon in a few words.\n' +
+    '- Lead with the answer. No greeting, no restating the question, no filler, no apologies.\n' +
+    '- Keep it under about 170 words unless the user asks for more detail.\n' +
+    '- Use **bold** only for key terms or names. No tables, no headings with #, no code blocks.\n\n' +
+    'FORMAT (use exactly these labels, each on its own line, and skip a section only if it would be empty)\n' +
+    'ANSWER: one to two sentences that fully answer the question.\n' +
+    'KEY POINTS:\n- up to 5 short bullets, each ending with its [C#] citation(s)\n' +
+    'NOT ON YOUR BOARD: one line on anything the question needs that no card covers (omit if nothing is missing).\n' +
+    'TRY NEXT: up to 2 short follow-up questions the cards could answer, as "- question?" bullets.';
+
+  function buildAskContext(cards) {
+    let used = 0; const lines = [];
+    cards.forEach((c, i) => {
+      const body = c.text || '(no text)';
+      let line = '[C' + (i + 1) + '] ' + c.type + (c.title && c.title !== body.slice(0, c.title.length) ? ' · ' + c.title : '') +
+        (c.source ? ' · from ' + String(c.source).slice(0, 60) : '') + (c.tags.length ? ' · tags: ' + c.tags.join(', ') : '') +
+        '\n' + body.replace(/\n{2,}/g, '\n');
+      if (used + line.length > 30000) return; // keep requests small; selected-only scope exists for big boards
+      used += line.length; lines.push(line);
+    });
+    return lines.join('\n\n');
+  }
+
+  // Tiny safe renderer for the fixed answer layout (escapes first, then adds structure).
+  function renderAnswer(text, cards, onCite) {
+    const lines = String(text).replace(/\r/g, '').split('\n');
+    let html = '', list = null;
+    const close = () => { if (list) { html += '</ul>'; list = null; } };
+    const inline = (t) => esc(t)
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/\[C(\d+)\]/g, (m, n) => cards[+n - 1] ? '<span class="ai-cite" data-i="' + n + '" title="' + esc(cards[+n - 1].title || cards[+n - 1].text.slice(0, 60)) + '">C' + n + '</span>' : m);
+    lines.forEach(raw => {
+      const l = raw.trim(); if (!l) return;
+      const h = l.match(/^(ANSWER|KEY POINTS|NOT ON YOUR BOARD|TRY NEXT)\s*:\s*(.*)$/i);
+      if (h) { close(); html += '<div class="ai-h">' + esc(h[1].toLowerCase().replace(/^./, c => c.toUpperCase())) + '</div>'; if (h[2]) html += '<p>' + inline(h[2]) + '</p>'; return; }
+      const b = l.match(/^(?:[-•*]|\d+[.)])\s+(.*)$/);
+      if (b) { if (!list) { html += '<ul>'; list = true; } html += '<li>' + inline(b[1]) + '</li>'; return; }
+      close(); html += '<p>' + inline(l) + '</p>';
+    });
+    close();
+    return html;
+  }
+
+  const EXAMPLES = ['What are the main themes?', 'What should I do next?', 'Compare the options I saved', 'What’s missing from my research?'];
+  q2('abEx').innerHTML = EXAMPLES.map(t => '<button type="button">' + esc(t) + '</button>').join('');
+  q2('abEx').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { q2('abAskInput').value = b.textContent; askBoard(); } });
+  q2('abLog').addEventListener('click', e => { const c = e.target.closest('.ai-cite'); if (c && boardFocus) { const cd = (c.closest('[data-cards]') || {}).__cards; if (cd && cd[+c.dataset.i - 1]) boardFocus(cd[+c.dataset.i - 1].id); } });
+
+  let qaChat = [];
   async function askBoard() {
     const question = q2('abAskInput').value.trim();
     if (!question) return;
-    if (!boardCtx) { q2('abStatus').textContent = '— summarise the board first'; return; }
     applyKeyInput(q2('abKey'));
     const apiKey = cfg.keys[cfg.provider];
     if (!apiKey) { q2('abStatus').textContent = '— add an API key first'; return; }
+    let cards = boardGetCards ? boardGetCards() : [];
+    if (q2('abScope').value === 'sel') cards = cards.filter(c => c.selected);
+    cards = cards.filter(c => c.text || c.title);
+    if (!cards.length) { q2('abStatus').textContent = q2('abScope').value === 'sel' ? '— select some cards first' : '— nothing on this board yet'; return; }
     if (boardCtrl) boardCtrl.abort();
     boardCtrl = new AbortController();
     q2('abAskInput').value = ''; q2('abAskBtn').disabled = true;
     const row = document.createElement('div');
-    row.innerHTML = '<div class="ai-qa-q">' + esc(question) + '</div><div class="ai-qa-a"></div>';
+    row.__cards = cards; row.setAttribute('data-cards', '1');
+    row.innerHTML = '<div class="ai-qa-q">' + esc(question) + '</div><div class="ai-qa-a ai-md"><span class="ai-dim">Reading ' + cards.length + ' card' + (cards.length === 1 ? '' : 's') + '…</span></div>';
     q2('abLog').appendChild(row);
     const ansEl = row.querySelector('.ai-qa-a');
-    boardChat.push({ role: 'user', text: question });
-    const tw = typewriter(ansEl, { scroll: true });
+    qaChat.push({ role: 'user', text: question });
+    let pending = false, latest = '';
+    const paint = () => { pending = false; ansEl.innerHTML = renderAnswer(latest, cards); if (ansEl.scrollIntoView) ansEl.scrollIntoView({ block: 'nearest' }); };
     try {
       const out = await L.chat({
         provider: cfg.provider, apiKey, model: (cfg.models || {})[cfg.provider], signal: boardCtrl.signal,
-        system: 'You are Shelf’s board assistant. Answer only from the structured analysis and summary already given; say so if you are not sure.',
-        messages: boardChat,
-        onDelta: (c, full) => { tw.feed(full); }
+        system: ASK_SYSTEM + '\n\nCARDS (' + cards.length + '):\n' + buildAskContext(cards),
+        messages: qaChat.slice(-8),
+        onDelta: (c, full) => { latest = full; if (!pending) { pending = true; requestAnimationFrame(paint); } }
       });
-      await tw.finish(out.text);
-      boardChat.push({ role: 'assistant', text: out.text });
+      latest = out.text; paint();
+      qaChat.push({ role: 'assistant', text: out.text });
+      q2('abStatus').textContent = out.cost != null ? '— $' + out.cost.toFixed(5) : '';
     } catch (e) {
-      tw.stop();
+      qaChat.pop();
       ansEl.textContent = e && e.name === 'AbortError' ? '— stopped' : '⚠ ' + ((e && e.message) || e);
     } finally {
       q2('abAskBtn').disabled = false;
@@ -406,8 +483,11 @@
     },
     async openBoard(opts) {
       await loadCfg(); syncBoardKey();
-      boardGetItems = opts.getItems;
-      boardCtx = null; boardChat = [];
+      boardGetItems = opts.getItems; boardGetCards = opts.getCards || null; boardFocus = opts.focus || null;
+      boardCtx = null; boardChat = []; qaChat = [];
+      const selN = boardGetCards ? boardGetCards().filter(c => c.selected).length : 0;
+      q2('abScope').value = 'all';
+      q2('abScopeInfo').textContent = selN ? '(' + selN + ' selected — switch to use only those)' : '';
       q2('abSummary').textContent = ''; q2('abChips').innerHTML = ''; q2('abHighlights').innerHTML = ''; q2('abHighlights').style.display = 'none';
       q2('abLog').innerHTML = ''; q2('abStatus').textContent = '';
       root2.classList.remove('ai-hide');

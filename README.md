@@ -1,7 +1,12 @@
-# Shelf v9.0.0
+# Shelf v9.1.0
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
+
+## v9.1.0 — tags on every card + smarter Ask
+
+- **Tags now show on every card.** Notes and highlights never drew tag chips (only text, link, template and image cards did), so AI tags looked like they were missing. All cards now show them as `#tag` chips.
+- **Ask the board (✨ AI → "Ask a question").** It now reads the real cards (numbered C1, C2, …) instead of a short summary, and works without pressing "Summarise" first. A built-in pre-prompt makes answers grounded (cite the card, never invent facts), plain-English, and consistently structured: **Answer → Key points → Not on your board → Try next**. Citations like `C3` are clickable and jump to that card. Choose "whole board" or "only selected cards", or tap an example question.
 
 ## v9.0.0 — AI analysis (Assignment 2)
 
