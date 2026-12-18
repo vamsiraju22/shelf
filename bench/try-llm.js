@@ -36,6 +36,9 @@ function mockFetch(url, init) {
   // Detect what kind of reply to fake by inspecting the outgoing request.
   let wantsJson = false;
   try { wantsJson = JSON.parse(init.body).generationConfig.responseMimeType === 'application/json'; } catch (e) {}
+  // On the retry turn the request carries our validation errors; the fake model then "fixes" its reply,
+  // so --mock analyze shows the full loop: attempt 1 rejected → errors sent back → attempt 2 valid.
+  const isRetry = String(init.body || '').indexOf('rejected by validation') >= 0;
   const reply = !wantsJson
     // prose path: plain summary (board mode) or the simplify rewrite
     ? (boardIdx >= 0
@@ -45,7 +48,7 @@ function mockFetch(url, init) {
     : JSON.stringify(boardIdx >= 0
         ? { overview: 'A personal study board on how large language models are built and used, from pretraining to agents.', themes: ['llm', 'pretraining', 'fine-tuning', 'agents', 'tokens'], highlights: ['notes on RLHF and mixture-of-experts', 'screenshots from an EAG session', 'the input-vs-output token question'], item_count: 45 }
         : which === 'analyze'
-          ? { title: 'Why models read more than they write', summary: 'Input vs output token asymmetry in LLMs.', key_points: ['reading is cheap', 'generation is expensive'], tags: ['llm', 'tokens'], category: 'technology', sentiment: 'neutral', confidence: 0.9 }
+          ? { title: 'Why models read more than they write', summary: 'Input vs output token asymmetry in LLMs.', key_points: ['reading is cheap', 'generation is expensive'], tags: ['llm', 'tokens'], category: isRetry ? 'idea' : 'technology', sentiment: 'neutral', confidence: 0.9 }
           : { caption: 'Why LLMs read millions but write thousands', tags: ['llm', 'tokens', 'inference'] });
   const enc = new TextEncoder();
   // chop the reply into ~8-char pieces, one SSE event each
@@ -188,7 +191,7 @@ In short, nowadays models are designed to read huge amounts of data, but optimiz
 
   let out;
   if (which === 'simplify') out = await L.simplify(common);
-  else if (which === 'analyze') out = await L.analyze(common);
+  else if (which === 'analyze') out = await L.analyze(Object.assign({ provider: 'gemini' }, common));
   else out = await L.caption(common);
 
   line('\n');

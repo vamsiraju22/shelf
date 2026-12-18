@@ -3,6 +3,32 @@
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
 
+## Assignment 2 at a glance
+
+**Demo video:** _YouTube link goes here_
+
+| Requirement | Where it is |
+|---|---|
+| Chrome extension from Session 1 | This repo (Shelf, Manifest V3) |
+| Connected to a free LLM | Gemini Flash Lite (`gemini-3.5-flash-lite`), optional Claude Haiku: `board/llm.js` |
+| Streaming | SSE via `streamGenerateContent?alt=sse`, read chunk by chunk in `readSSE()`: `board/llm.js` |
+| JSON that follows a schema | `NOTE_SCHEMA` (plus caption/board/tag schemas) and a built-in validator: `board/llm.js` |
+| Validate every reply, retry once with the error | `runSchemaLoop()` sends the exact validation errors back in a second turn; after that it stops and hands off to a person |
+| Baseline task set on two models | `bench/tasks.json` (12 notes), `node bench/run.js` |
+| Results table in the repo | `bench/RESULTS.md` (copied below) |
+
+Results (real run, 12 tasks each):
+
+| Model | Tasks | Success (right category) | Valid JSON, 1st try | Valid JSON, after 1 retry | Retried | Avg latency | Median latency | Avg first token | Cost / task | Total cost |
+|---|---|---|---|---|---|---|---|---|---|---|
+| gemini-3.5-flash-lite | 12 | 92% | 100% | 100% | 0 | 0.77s | 0.74s | 404ms | $0.00042 | $0.0050 |
+| gemini-3.1-flash-lite | 12 | 92% | 100% | 100% | 0 | 1.49s | 1.56s | 1084ms | $0.00032 | $0.0039 |
+
+Both models returned valid JSON first time on every task, so the retry never fired in the real run.
+`node bench/run.js --mock` and `node bench/try-llm.js --mock analyze` force a bad first reply to show the retry working.
+
+**API keys:** never in the repo. The benchmark reads `GEMINI_API_KEY` from a local `.env` (gitignored; see `.env.example`). The extension asks for the key in its panel and keeps it only in `chrome.storage.local`.
+
 ## v9.3.2
 
 Streaming text is now strictly letter by letter (no word-sized jumps): ~60 characters/second, easing up to at most 120 characters/second only when the model's reply arrives faster than it can be shown.
@@ -75,7 +101,7 @@ Task set: `bench/tasks.json` (12 notes). Models compared: `gemini-3.5-flash-lite
 > folder starts with empty boards. Before switching: open the whiteboard, **Your Boards → Export all boards**,
 > then **Import boards** in the new version. Or copy the changed files into the folder you already use and reload.
 
-## What changed in this version (8.8.6)
+## Earlier: what changed in 8.8.6
 
 - **Undo** in the top toolbar is now icon-only (↶). It is grey when there is nothing to undo and black when there is. Hover for what it will undo.
 - **Export** keeps the full "Export ▾" button, as in earlier versions.
