@@ -427,19 +427,36 @@
     let pending = false, latest = '';
     let srcs = [];
     const paint = () => { pending = false; ansEl.innerHTML = renderAnswer(latest, cards) + srcHtml(srcs); if (ansEl.scrollIntoView) ansEl.scrollIntoView({ block: 'nearest' }); };
+    const callAsk = (useSearch) => L.chat({
+      provider: cfg.provider, apiKey, model: (cfg.models || {})[cfg.provider], signal: boardCtrl.signal,
+      system: ASK_SYSTEM + '\n\nCARDS (' + cards.length + '):\n' + buildAskContext(cards),
+      messages: qaChat.slice(-8), search: useSearch,
+      onDelta: (c, full) => { latest = full; if (!pending) { pending = true; requestAnimationFrame(paint); } }
+    });
+    let note = '';
     try {
-      const out = await L.chat({
-        provider: cfg.provider, apiKey, model: (cfg.models || {})[cfg.provider], signal: boardCtrl.signal,
-        system: ASK_SYSTEM + '\n\nCARDS (' + cards.length + '):\n' + buildAskContext(cards),
-        messages: qaChat.slice(-8), search: !!q2('abWeb').checked,
-        onDelta: (c, full) => { latest = full; if (!pending) { pending = true; requestAnimationFrame(paint); } }
-      });
+      let out;
+      try {
+        out = await callAsk(!!q2('abWeb').checked);
+      } catch (e) {
+        // Web search has its own (often tiny or zero) quota on free keys. A 429/403/400 with search on
+        // should not kill the answer: retry once from the board + the model's own knowledge.
+        const retryable = e && (e.status === 429 || e.status === 403 || e.status === 400);
+        if (!(q2('abWeb').checked && retryable && !(e && e.name === 'AbortError'))) throw e;
+        q2('abWeb').checked = false; cfg.webSearch = false; saveCfg();
+        latest = ''; ansEl.innerHTML = '<span class="ai-dim">Web search isn’t available on this key right now — answering from your board and general knowledge…</span>';
+        out = await callAsk(false);
+        note = ' · web search off (quota/permission); tick “Search the web” to retry later';
+      }
       latest = out.text; srcs = out.sources || []; paint();
       qaChat.push({ role: 'assistant', text: out.text });
-      q2('abStatus').textContent = out.cost != null ? '— $' + out.cost.toFixed(5) : '';
+      q2('abStatus').textContent = (out.cost != null ? '— $' + out.cost.toFixed(5) : '') + note;
     } catch (e) {
       qaChat.pop();
-      ansEl.textContent = e && e.name === 'AbortError' ? '— stopped' : '⚠ ' + ((e && e.message) || e);
+      const quota = e && e.status === 429;
+      ansEl.textContent = e && e.name === 'AbortError' ? '— stopped'
+        : quota ? '⚠ The AI provider says this key is out of quota right now (rate limit). Wait a minute and try again, or check your plan at aistudio.google.com/rate-limit.'
+        : '⚠ ' + ((e && e.message) || e);
     } finally {
       q2('abAskBtn').disabled = false;
       boardCtrl = null;

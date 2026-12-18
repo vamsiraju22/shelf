@@ -1,7 +1,11 @@
-# Shelf v9.2.1
+# Shelf v9.2.2
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
+
+## v9.2.2
+
+- Fix: asking a question failed with `HTTP 429 quota exceeded` on keys with no web-search quota (the summary worked because it doesn't search). If a question fails with search on, Shelf now retries once without web search, unticks the box and says so. A plain 429 shows a clear "out of quota, wait a minute" message.
 
 ## v9.2.1
 
