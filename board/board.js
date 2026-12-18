@@ -79,6 +79,8 @@ async function init() {
   document.getElementById('empty').classList.toggle('hide', items.length > 0 || arrows.length > 0);
   refreshBack();
   settleNew();
+  // Tell the AI side panel which board is showing, so it loads that board's own chat.
+  try { window.ShelfAI && window.ShelfAI.boardChanged({ id: activeBoardId, name: (boards.find(b=>b.id===activeBoardId)||{}).name || 'My Board' }); } catch(e) {}
   if (typeof clearSearch === 'function') clearSearch();  // drop any stale filter from the previous board
 }
 
@@ -1082,12 +1084,13 @@ world.addEventListener('click', e => {
 // ── Board modal ───────────────────────────────────────────────────────────────
 document.getElementById('boardSelBtn').addEventListener('click',()=>{renderBmList();document.getElementById('bmodal').classList.add('on');});
 document.getElementById('aiBoardBtn').addEventListener('click',()=>{
-  window.ShelfAI.openBoard(boardAIOpts());
+  window.ShelfAI.toggleBoard(boardAIOpts());
 });
 
 // What the board's Ask panel can see: every text card (or just the selected ones), numbered.
 function boardAIOpts(){
   return {
+    getBoard: () => ({ id: activeBoardId, name: (boards.find(b=>b.id===activeBoardId)||{}).name || 'My Board' }),
     getItems: () => Object.values(cards).map(c=>c.data),
     getCards: () => {
       const sel=new Set([...(multi||[]), ...(selected&&cards[selected]?[selected]:[])].filter(id=>cards[id]));

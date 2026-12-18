@@ -1,7 +1,19 @@
-# Shelf v9.2.3
+# Shelf v9.3.0
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
+
+## v9.3.0 — AI chat side panel
+
+The ✨ AI toolbar button now opens a **docked chat panel on the right** (the board shrinks to make room) instead of a popup.
+
+- **One chat per board**, saved on this device (`chrome.storage.local`, key `shelfChats`). Switching boards switches the chat.
+- **Header:** trash icon deletes the current board's chat (asks first; other boards are untouched), gear changes model/key, ✕ closes.
+- **First time:** if there's no key, the panel shows "Connect an AI model" (pick Gemini or Claude, paste the key, Save and start). The key is detected from its format and stored only on this device.
+- **Empty chat:** a "Summarise this board" card plus suggestion chips.
+- **Conversation:** summary (Summary, Topics covered, Key takeaways) and questions live in the same thread. Answers keep the Answer / From your board / Going deeper layout with clickable `C#` citations, web sources, and cost. "Try next" follow-ups are tappable chips.
+- **Composer:** "Look at" whole board or selected cards, "Search the web" switch (auto-falls back if the key has no search quota), Enter to send, Shift+Enter for a new line, Stop while streaming.
+- The per-card ✨ popup (tag one card) is unchanged.
 
 ## v9.2.3
 
