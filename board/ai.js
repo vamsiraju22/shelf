@@ -119,7 +119,7 @@
   const root = $(`
   <div id="aiModal" class="ai-hide">
     <div class="ai-box" role="dialog" aria-label="AI analysis">
-      <div class="ai-head"><b>✨ AI analysis</b><span class="ai-sp"></span><button class="ai-x" id="aiClose" aria-label="Close">✕</button></div>
+      <div class="ai-head"><b>✨ AI analysis</b><span class="ai-ver"></span><span class="ai-sp"></span><button class="ai-x" id="aiClose" aria-label="Close">✕</button></div>
       <div class="ai-row">
         <label>Model
           <select id="aiProv"></select>
@@ -220,7 +220,7 @@
   const root2 = $(`
   <div id="aiBoardModal" class="ai-hide">
     <div class="ai-box" role="dialog" aria-label="Board AI">
-      <div class="ai-head"><b>✨ AI</b><span class="ai-sp"></span><button class="ai-x" id="abClose" aria-label="Close">✕</button></div>
+      <div class="ai-head"><b>✨ AI</b><span class="ai-ver"></span><span class="ai-sp"></span><button class="ai-x" id="abClose" aria-label="Close">✕</button></div>
       <div class="ai-row">
         <label>Model
           <select id="abProv"></select>
@@ -249,6 +249,9 @@
     </div>
   </div>`);
   document.body.appendChild(root2);
+  // Show which build is running, so a stale or wrong copy is obvious at a glance.
+  let ver = ''; try { ver = 'v' + chrome.runtime.getManifest().version; } catch (e) {}
+  document.querySelectorAll('.ai-ver').forEach(el => { el.textContent = ver; });
   const q2 = (id) => root2.querySelector('#' + id);
 
   Object.keys(L.PROVIDERS).forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = L.PROVIDERS[k].label; q2('abProv').appendChild(o); });

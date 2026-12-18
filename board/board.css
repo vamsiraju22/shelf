@@ -292,3 +292,4 @@ button:focus-visible,select:focus-visible{outline:2px solid #111;outline-offset:
 .ai-ex button:hover{background:#F3F2EE}
 .ai-web{display:flex;gap:4px;align-items:center;cursor:pointer;font-size:11px}
 .ai-src-list{font-size:11px}.ai-src-list a{color:#185FA5}
+.ai-ver{font-size:10.5px;color:#888;margin-left:8px;font-family:ui-monospace,Menlo,monospace}
