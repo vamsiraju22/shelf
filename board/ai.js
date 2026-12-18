@@ -33,6 +33,44 @@
     };
   }
 
+  // Pacer: shows streamed text at a steady, readable speed no matter how the network chunks it.
+  // ~70 chars/sec base (about 12 words/sec). If the model gets ahead it speeds up gently to catch up
+  // (never above 180 chars/sec), so a reply that arrives all at once still reads as live typing.
+  // feed(fullText) on each delta; finish(fullText) resolves once everything has been shown.
+  function pacer(onShown, opts) {
+    opts = opts || {};
+    const base = opts.cps || 70, catchUp = opts.catchUp || 4, maxCps = opts.maxCps || 180;
+    let target = '', shown = 0, raf = null, last = 0, ended = false, done = null, carry = 0;
+    const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const sched = (f) => (typeof requestAnimationFrame !== 'undefined' ? requestAnimationFrame(f) : setTimeout(() => f(now()), 16));
+    function tick(ts) {
+      raf = null;
+      const t = ts || now();
+      const dt = Math.min(80, Math.max(0, t - last)); last = t;
+      const backlog = target.length - shown;
+      if (backlog > 0) {
+        const cps = Math.min(maxCps, Math.max(base, backlog / catchUp));
+        carry += cps * dt / 1000;
+        let n = Math.floor(carry); carry -= n;
+        if (n > 0) {
+          shown = Math.min(target.length, shown + n);
+          // don't stop in the middle of a word: nudge to the next space (max 12 chars) so text reads naturally.
+          // The nudged characters are charged against the speed budget so the average pace stays true.
+          if (shown < target.length) { let k = 0; while (k < 12 && shown < target.length && !/\s/.test(target[shown - 1])) { shown++; k++; } carry -= k; }
+          onShown(target.slice(0, shown), false);
+        }
+      }
+      if (shown >= target.length && ended) { onShown(target, true); if (done) done(); return; }
+      raf = sched(tick);
+    }
+    function start() { if (!raf) { last = now(); raf = sched(tick); } }
+    return {
+      feed(full) { target = full; start(); },
+      finish(full) { if (full != null) target = full; ended = true; start(); return new Promise(res => { done = res; }); },
+      stop() { if (raf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(raf); raf = null; ended = true; if (done) done(); }
+    };
+  }
+
   // ── Board summary input (A): the richest meaningful TEXT per item type, plus
   // provenance, kept compact and token-bounded. Deliberately omits imageData —
   // base64 blobs are useless to a text read and would blow up the request. ──
@@ -370,12 +408,21 @@
   function aiHtml(m) {
     if (m.kind === 'error') return '<div class="sb-errmsg">' + esc(m.text) + '</div>';
     if (m.kind === 'summary') {
-      return '<div class="ai-h">Summary</div><p>' + (m.text ? esc(m.text) : '<span class="ai-dim">Reading the board…</span>') + '</p>' +
+      const sTxt = m.disp != null ? m.disp : m.text;
+      return '<div class="ai-h">Summary</div><p>' + (sTxt ? esc(sTxt) + (m.disp != null ? '<span class="sb-caret"></span>' : '') : '<span class="ai-dim">Reading the board…</span>') + '</p>' +
         ((m.topics || []).length ? '<div class="ai-h">Topics covered</div><div>' + m.topics.map(t => '<span class="sb-tg">' + esc(t) + '</span>').join('') + '</div>' : '') +
         ((m.takeaways || []).length ? '<div class="ai-h">Key takeaways</div><ul>' + m.takeaways.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '') +
         (m.meta ? '<div class="sb-meta">' + esc(m.meta) + '</div>' : '');
     }
-    return (m.text ? renderAnswer(m.text, refCards(m)) : '<span class="ai-dim">' + esc(m.status || 'Thinking…') + '</span>') + srcHtml(m.sources) + (m.meta ? '<div class="sb-meta">' + esc(m.meta) + '</div>' : '');
+    const live = m.disp != null;
+    const txt = live ? partialSafe(m.disp) : m.text;
+    return (txt ? renderAnswer(txt, refCards(m)) + (live ? '<span class="sb-caret"></span>' : '') : '<span class="ai-dim">' + esc(m.status || 'Thinking…') + '</span>') + srcHtml(m.sources) + (m.meta ? '<div class="sb-meta">' + esc(m.meta) + '</div>' : '');
+  }
+  // While text is mid-reveal, hide a half-typed citation and close an open **bold** so it never flashes raw markup.
+  function partialSafe(t) {
+    t = String(t).replace(/\[C?\d*$/, '');
+    if ((t.match(/\*\*/g) || []).length % 2) t += '**';
+    return t;
   }
   function msgEl(m) {
     const d = document.createElement('div');
@@ -458,13 +505,13 @@
     const ctl = new AbortController(); startBusy(ctl);
     push({ id: uid(), role: 'user', text: question, ts: Date.now() });
     const m = push({ id: uid(), role: 'ai', kind: 'answer', text: '', status: 'Reading ' + cards.length + ' card' + (cards.length === 1 ? '' : 's') + (p('sbWeb').checked ? ' and searching the web' : '') + '…', refs: cards.map(c => c.id), titles: cards.map(c => (c.title || c.text || '').slice(0, 60)), sources: [], ts: Date.now() });
-    let pending = false;
-    const paint = () => { pending = false; if (board.id === bid) repaint(m); };
+    const pc = pacer((t) => { if (board.id === bid) { m.disp = t; repaint(m); } });
+    const paint = () => { if (board.id === bid) repaint(m); };
     const call = (useSearch) => L.chat({
       provider: cfg.provider, apiKey: cfg.keys[cfg.provider], model: (cfg.models || {})[cfg.provider], signal: ctl.signal,
       system: ASK_SYSTEM + '\n\nCARDS (' + cards.length + '):\n' + buildAskContext(cards),
       messages: hist.concat([{ role: 'user', text: question }]), search: useSearch,
-      onDelta: (c, full) => { m.text = full; if (!pending) { pending = true; requestAnimationFrame(paint); } }
+      onDelta: (c, full) => { m.text = full; pc.feed(full); }
     });
     let ok = false;
     try {
@@ -474,14 +521,17 @@
         const retry = e && (e.status === 429 || e.status === 403 || e.status === 400);
         if (!(p('sbWeb').checked && retry && !(e && e.name === 'AbortError'))) throw e;
         p('sbWeb').checked = false; cfg.webSearch = false; saveCfg();
-        m.text = ''; m.status = 'Web search isn’t available on this key right now — answering from your board and general knowledge…'; paint();
+        m.text = ''; m.disp = null; m.status = 'Web search isn’t available on this key right now — answering from your board and general knowledge…'; paint();
         out = await call(false);
         extra = ' · web search off (quota or permission)';
       }
-      m.text = out.text; m.sources = out.sources || [];
+      m.text = out.text;
+      await pc.finish(out.text);            // let the last words type out before the sources and cost appear
+      m.disp = null; m.sources = out.sources || [];
       m.meta = (L.PROVIDERS[cfg.provider] ? L.PROVIDERS[cfg.provider].label : '') + (out.cost != null ? ' · $' + out.cost.toFixed(4) : '') + extra;
       delete m.status; ok = true;
     } catch (e) {
+      pc.stop(); m.disp = null;
       const aborted = e && e.name === 'AbortError';
       m.kind = 'error';
       m.text = aborted ? 'Stopped.' : (e && e.status === 429) ? 'This key is out of quota right now. Wait a minute and try again, or check your plan at aistudio.google.com/rate-limit.' : ((e && e.message) || String(e));
@@ -491,6 +541,7 @@
     if (ok) await saveChat(); else { chat.splice(chat.indexOf(m), 1); chat.splice(chat.length - 1, 1); if (m.text !== 'Stopped.') { /* keep errors transient, not saved */ } await saveChat(); }
   }
 
+  let sumPacer = null;
   async function summarise() {
     if (busy) return;
     if (!hasKey()) { setupOpen = true; render(); return; }
@@ -507,18 +558,25 @@
       const model = (cfg.models || {})[cfg.provider];
       const analysis = await L.analyzeBoard({ provider: cfg.provider, apiKey: cfg.keys[cfg.provider], model, note: JSON.stringify(items), images, signal: ctl.signal });
       if (analysis.fatal || !analysis.ok) throw Object.assign(new Error(analysis.fatal ? analysis.errors[0] : 'Couldn’t read the board automatically.'), { status: analysis.status });
-      m.topics = analysis.data.themes || []; m.takeaways = analysis.data.highlights || []; if (board.id === bid) repaint(m);
-      let pending = false;
+      const topics = analysis.data.themes || [], takeaways = analysis.data.highlights || [];
+      const pc = pacer((t) => { if (board.id === bid) { m.disp = t; repaint(m); } });
+      sumPacer = pc;
       const out = await L.chat({
         provider: cfg.provider, apiKey: cfg.keys[cfg.provider], model, signal: ctl.signal,
         system: 'You are Shelf’s board assistant. Be warm, concise, and specific to what is actually on the board.',
         messages: [{ role: 'user', text: 'Structured analysis of my whiteboard (JSON): ' + JSON.stringify(analysis.data) + '\n\nWrite a short, friendly 2-4 sentence summary of what is on this board. Plain prose, no markdown, no JSON.' }],
-        onDelta: (c, full) => { m.text = full; if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; if (board.id === bid) repaint(m); }); } }
+        onDelta: (c, full) => { m.text = full; pc.feed(full); }
       });
       m.text = out.text;
+      await pc.finish(out.text); m.disp = null; repaint(m);
+      // then the topics and takeaways appear one after the other, so the summary reads first
+      const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+      await sleep(250); m.topics = topics; if (board.id === bid) repaint(m);
+      await sleep(350); m.takeaways = takeaways; if (board.id === bid) repaint(m);
       m.meta = (L.PROVIDERS[cfg.provider] ? L.PROVIDERS[cfg.provider].label : '') + (out.cost != null ? ' · $' + out.cost.toFixed(4) : '');
       ok = true;
     } catch (e) {
+      if (sumPacer) sumPacer.stop(); m.disp = null;
       const aborted = e && e.name === 'AbortError';
       m.kind = 'error'; m.text = aborted ? 'Stopped.' : (e && e.status === 429) ? 'This key is out of quota right now. Wait a minute and try again.' : ((e && e.message) || String(e));
     } finally { endBusy(); }

@@ -352,3 +352,5 @@ body.ai-open #bin{right:402px}
 .sb-send{width:36px;height:36px;border-radius:10px;background:#111;color:#fff;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
 .sb-send:hover{background:#333}
 .sb-note{font-size:11px;color:#A32D2D;min-height:0}.sb-note:empty{display:none}
+.sb-caret{display:inline-block;width:7px;height:13px;background:#534AB7;border-radius:1px;margin-left:2px;vertical-align:-2px;animation:sbblink 1s steps(2,start) infinite}
+@keyframes sbblink{to{visibility:hidden}}

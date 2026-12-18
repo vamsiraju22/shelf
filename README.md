@@ -1,7 +1,11 @@
-# Shelf v9.3.0
+# Shelf v9.3.1
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
+
+## v9.3.1 — steady streaming text
+
+Answers and summaries in the side panel now type out at a steady reading pace (~70 characters/second, never mid-word) with a blinking cursor, regardless of how the network delivers them. If the model gets ahead, the reveal speeds up gently (max 180 characters/second) so a reply that arrives all at once still reads as live typing. Sources, cost, topics and takeaways appear after the text finishes.
 
 ## v9.3.0 — AI chat side panel
 
