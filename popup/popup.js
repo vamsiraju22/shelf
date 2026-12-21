@@ -86,7 +86,7 @@ $('pagebtn').addEventListener('click',async()=>{
   setTimeout(()=>{btn.classList.remove('ok');btn.innerHTML=btn.innerHTML.replace('Saved ✓','Save page');},1500);init();
 });
 $('widgetbtn').addEventListener('click',async()=>{await send({type:'TOGGLE_WIDGET_CMD'});window.close();});
-$('boardbtn').addEventListener('click',async()=>{await send({type:'OPEN_BOARD'});window.close();});
+$('boardbtn').addEventListener('click',async()=>{const r=await send({type:'OPEN_BOARD'});if(!r||!r.ok){try{await chrome.tabs.create({url:chrome.runtime.getURL('board/board.html')});}catch(e){}}window.close();});
 $('bchip').addEventListener('click',()=>$('modal').classList.toggle('on'));
 $('mclose').addEventListener('click',()=>$('modal').classList.remove('on'));
 $('bcreate').addEventListener('click',async()=>{

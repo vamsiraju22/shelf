@@ -1,4 +1,4 @@
-# Shelf v9.4.0
+# Shelf v9.4.1
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
@@ -30,6 +30,14 @@ Both models returned valid JSON first time on every task, so the retry never fir
 `node bench/try-llm.js --mock --busy analyze` fakes a busy main model to show the 503 retry and the fallback.
 
 **API keys:** never in the repo. The benchmark reads `GEMINI_API_KEY` from a local `.env` (gitignored; see `.env.example`). The extension asks for the key in its panel and keeps it only in `chrome.storage.local`.
+
+## v9.4.1 — whiteboard always opens in a visible window
+
+Some Chromium browsers (Dia, Arc) keep extra hidden windows for their own UI. Opening the whiteboard with a bare `tabs.create()` could put it in one of those, so nothing seemed to happen. Now Shelf:
+
+1. Opens the board in the last focused **normal** browser window, and only reuses an existing board tab if it sits in a normal window.
+2. Opens a new normal window if no such window is available.
+3. From the toolbar popup, opens the board directly if the background worker does not answer.
 
 ## v9.4.0 — busy-server retry and backup model
 

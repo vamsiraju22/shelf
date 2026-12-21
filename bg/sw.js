@@ -212,23 +212,50 @@ async function doClip(tabId) {
 }
 
 // ── Open board ────────────────────────────────────────────────────────────────
+// Some Chromium browsers (Dia, Arc) keep extra hidden windows for their own UI.
+// A bare tabs.create() from the service worker can land the board in one of those,
+// so the user sees nothing. Always target the last focused *normal* window, and
+// fall back to opening a brand-new normal window.
+async function targetWindow() {
+  try {
+    const w = await chrome.windows.getLastFocused({ windowTypes:['normal'] });
+    if (w && w.id !== undefined && w.type === 'normal') return w;
+  } catch(e) {}
+  try {
+    const ws = await chrome.windows.getAll({ windowTypes:['normal'] });
+    return ws.find(w=>w.focused) || ws.find(w=>w.state!=='minimized') || ws[0] || null;
+  } catch(e) { return null; }
+}
+
 async function openBoard() {
   const url = chrome.runtime.getURL('board/board.html');
+  const win = await targetWindow();
   try {
-    const [cur] = await new Promise(r=>chrome.tabs.query({active:true,currentWindow:true},r));
+    const [cur] = await chrome.tabs.query(win ? { active:true, windowId:win.id } : { active:true, lastFocusedWindow:true });
     if (cur && !(cur.url||'').startsWith(url)) rememberTab(cur);
   } catch(e) {}
-  // find an already-open board tab (match by URL prefix — more reliable than a query pattern)
-  const all = await new Promise(r=>chrome.tabs.query({},r));
-  const existing = all.find(t => (t.url||t.pendingUrl||'').startsWith(url));
+  // reuse an already-open board tab, but only one that lives in a normal (visible) window
+  let existing = null;
+  try {
+    const all = await chrome.tabs.query({ windowType:'normal' });
+    existing = all.find(t => (t.url||t.pendingUrl||'').startsWith(url));
+  } catch(e) {}
   if (existing) {
     try {
       await chrome.tabs.update(existing.id, { active:true });
       await chrome.windows.update(existing.windowId, { focused:true });
-      return;
+      return { ok:true, reused:true };
     } catch(e) { /* tab vanished — fall through and open a fresh one */ }
   }
-  await chrome.tabs.create({ url });
+  if (win) {
+    try {
+      await chrome.tabs.create({ url, windowId:win.id, active:true });
+      try { await chrome.windows.update(win.id, { focused:true }); } catch(e) {}
+      return { ok:true };
+    } catch(e) { console.warn('[Shelf] open board in window failed:', e.message); }
+  }
+  await chrome.windows.create({ url, type:'normal', focused:true });
+  return { ok:true, newWindow:true };
 }
 
 // ── Toggle floating widget ────────────────────────────────────────────────────
