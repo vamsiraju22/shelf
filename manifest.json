@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Shelf",
-  "version": "9.4.1",
+  "version": "9.5.0",
   "description": "Capture screenshots, notes and highlights from any page and arrange them on a visual whiteboard. Everything stays on your device.",
   "permissions": [
     "storage",
@@ -42,9 +42,6 @@
       "js": [
         "content/cs.js"
       ],
-      "css": [
-        "content/cs.css"
-      ],
       "run_at": "document_idle"
     }
   ],
@@ -78,7 +75,7 @@
         "default": "Ctrl+Shift+K",
         "mac": "MacCtrl+Shift+K"
       },
-      "description": "Toggle floating Shelf widget"
+      "description": "Show or hide the floating Shelf widget"
     }
   },
   "icons": {

@@ -259,23 +259,22 @@ async function openBoard() {
 }
 
 // ── Toggle floating widget ────────────────────────────────────────────────────
+// One on/off switch for every tab. Stored here, so it also works from pages without a content script;
+// open tabs follow through storage.onChanged, and the current tab opens the panel when switched on.
 async function toggleWidget(tabId) {
-  // Simply message the content script — it handles everything
-  // Content script is always injected on all_urls, so it will be there
+  const d = await get('widgetHidden');
+  const on = !!d.widgetHidden;
+  await set({ widgetHidden: !on });
   try {
-    await chrome.tabs.sendMessage(tabId, { type: 'TOGGLE_WIDGET' });
+    await chrome.tabs.sendMessage(tabId, { type:'SET_WIDGET', on });
   } catch(e) {
-    // Content script may not be ready yet — inject and retry
+    // No live content script (tab was open before Shelf was installed or reloaded): inject it and retry
     try {
-      await chrome.scripting.executeScript({
-        target: { tabId },
-        files: ['content/cs.js']
-      });
-      setTimeout(() => {
-        chrome.tabs.sendMessage(tabId, { type: 'TOGGLE_WIDGET' }).catch(() => {});
-      }, 300);
-    } catch(e2) { console.error('[Shelf] toggleWidget failed:', e2.message); }
+      await chrome.scripting.executeScript({ target:{ tabId }, files:['content/guard.js','content/cs.js'] });
+      await chrome.tabs.sendMessage(tabId, { type:'SET_WIDGET', on });
+    } catch(e2) { console.warn('[Shelf] widget not available on this page:', e2.message); }
   }
+  return on;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -467,8 +466,8 @@ async function handle(msg, sender) {
   if (type==='HIGHLIGHT_GET')    return getHighlightsFor(msg.url);
   if (type==='TOGGLE_WIDGET_CMD') {
     const [tab]=await new Promise(r=>chrome.tabs.query({active:true,currentWindow:true},r));
-    if (tab) await toggleWidget(tab.id);
-    return{ok:true};
+    if (!tab) return{ok:false};
+    return{ok:true,on:await toggleWidget(tab.id)};
   }
   if (type==='SAVE_ITEM')    { const item=await addItem(msg.item||{}); return{ok:true,item}; }
   if (type==='GET_DATA') {
@@ -530,8 +529,8 @@ async function handle(msg, sender) {
   if (type==='GET_ARROWS')   { const d=await get('arrows'); const all=d.arrows||{}; return{ok:true,arrows:all[msg.boardId]||[]}; }
   if (type==='SAVE_ARROWS')  { await locked(async()=>{ const d=await get('arrows'); const all=d.arrows||{}; all[msg.boardId]=msg.arrows; await set({arrows:all}); })(); return{ok:true}; }
   if (type==='GET_WIDGET_STATE') {
-    const d=await get('widgetState');
-    return{ok:true,state:d.widgetState||{open:false,x:20,y:120,w:300,h:420}};
+    const d=await get(['widgetState','widgetHidden']);
+    return{ok:true,hidden:!!d.widgetHidden,state:d.widgetState||{x:20,y:120,w:300,h:420}};
   }
   if (type==='SET_WIDGET_STATE') {
     await set({widgetState:msg.state});

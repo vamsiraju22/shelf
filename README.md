@@ -1,4 +1,4 @@
-# Shelf v9.4.1
+# Shelf v9.5.0
 
 A Chrome extension (Manifest V3) for research: capture things from any web page once, arrange them on a whiteboard, and export them.
 Everything is stored on your device (`chrome.storage.local`). Nothing is sent anywhere.
@@ -30,6 +30,12 @@ Both models returned valid JSON first time on every task, so the retry never fir
 `node bench/try-llm.js --mock --busy analyze` fakes a busy main model to show the 503 retry and the fallback.
 
 **API keys:** never in the repo. The benchmark reads `GEMINI_API_KEY` from a local `.env` (gitignored; see `.env.example`). The extension asks for the key in its panel and keeps it only in `chrome.storage.local`.
+
+## v9.5.0 — selection bar and floating widget fixes
+
+- **Selection bar**: one row, with Clip at the end. It sits above the first selected line (below the last one if there is no room) and follows the text as you scroll, so it no longer covers what you selected. Each swatch previews its style.
+- **Floating widget is a real on/off switch** (popup or `Ctrl+Shift+K`). Off removes it from the screen in every tab and stays off after a reload; on opens the panel. The ✕ on the panel still shrinks it to the small pill.
+- **The pill goes into any corner**, stays in that corner when the window is resized, and the panel always opens at full size from there.
 
 ## v9.4.1 — whiteboard always opens in a visible window
 
@@ -132,7 +138,7 @@ Task set: `bench/tasks.json` (12 notes). Models compared: `gemini-3.5-flash-lite
 ## Everything in this version
 
 ### Capture (from any web page)
-- **Floating widget** (toggle with `Ctrl+Shift+K`; on a Mac that is the Control key). Drag it, resize it, close it with ✕.
+- **Floating widget** (show or hide with `Ctrl+Shift+K`; on a Mac that is the Control key). Drag it, resize it, shrink it to a pill with ✕.
   It always stays on screen, even if the window gets smaller than where you left it.
 - **Note box** in the widget: type a note, paste a link or a screenshot. Auto-tags from the text.
   `⌘B`, `⌘I`, `⌘U` mark **bold**, *italic* and underline (shown as `**bold**`, `*italic*`, `__underline__`
@@ -190,7 +196,7 @@ Task set: `bench/tasks.json` (12 notes). Models compared: `gemini-3.5-flash-lite
 
 - `manifest.json`: extension definition and shortcuts
 - `bg/sw.js`: service worker (storage, boards, screenshots, placement)
-- `content/guard.js`, `content/cs.js`, `content/cs.css`: widget and page highlighting
+- `content/guard.js`, `content/cs.js`: widget and page highlighting
 - `board/`: the whiteboard page (`board.html`, `board.css`, `board.js`)
 - `popup/`: toolbar popup
 - `icons/`

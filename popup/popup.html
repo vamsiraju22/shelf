@@ -33,7 +33,10 @@ textarea::placeholder{color:#bbb;font-style:italic}
 .btn kbd{font-size:8px;background:#eee;border:1px solid #ddd;padding:1px 3px;border-radius:3px;color:#999;margin-left:auto;font-family:monospace}
 .btn.full{grid-column:1/-1;justify-content:center}
 .btn.ok{color:#111;border-color:#D3D1C7;background:#F3F2EE}
-.btn.highlight{border-color:#111;background:#F3F2EE;color:#333}
+.switch{width:26px;height:15px;border-radius:99px;background:#cfcdc6;position:relative;flex-shrink:0;transition:background .15s}
+.switch::after{content:'';position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:#fff;transition:transform .15s}
+[aria-checked="true"] .switch{background:#111}
+[aria-checked="true"] .switch::after{transform:translateX(11px)}
 .slbl{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:#bbb;margin-bottom:6px;font-family:monospace}
 .ri{padding:7px 0;border-bottom:1px solid #f5f5f5}
 .ri:last-child{border:none;padding-bottom:0}
@@ -90,9 +93,9 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
         <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14"><path d="M2 4h10M2 7h6M2 10h4"/></svg>
         Save page
       </button>
-      <button class="btn highlight full" id="widgetbtn">
+      <button class="btn full" id="widgetbtn" role="switch" aria-checked="true">
         <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14" width="13" height="13"><rect x="1" y="2" width="12" height="10" rx="1.5"/><path d="M1 5h12"/><circle cx="3.5" cy="3.5" r=".5" fill="currentColor"/></svg>
-        Toggle floating widget <kbd>⌃⇧K</kbd>
+        Floating widget <kbd>⌃⇧K</kbd><span class="switch"></span>
       </button>
       <button class="btn full" id="boardbtn">
         <svg fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" viewBox="0 0 14 14"><rect x="1" y="1" width="5" height="5" rx=".8"/><rect x="8" y="1" width="5" height="5" rx=".8"/><rect x="1" y="8" width="5" height="5" rx=".8"/><rect x="8" y="8" width="5" height="5" rx=".8"/></svg>
@@ -101,7 +104,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px soli
     </div>
     <div class="slbl">Recent</div>
     <div id="recent"></div>
-    <div class="shortcut-tip">Floating widget: ⌃⇧K on any page</div>
+    <div class="shortcut-tip">⌃⇧K shows or hides the widget</div>
   </div>
   <div class="modal" id="modal">
     <div class="mhdr"><b>Your boards</b><button class="mclose" id="mclose">×</button></div>

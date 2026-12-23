@@ -1,10 +1,12 @@
-// ── Shelf floating widget — v8.1 ─────────────────────────────────────────────
+// ── Shelf content script: selection bar, highlighter, floating widget ────────
 
 const WIDGET_ID = '__shelf_floating__';
 let widgetEl = null;
 let shadow    = null;
-let isOpen    = false;
-let ws = { x: null, y: 140, w: 300, h: 440 };
+let hidden    = false;   // widget switched off: neither pill nor panel is on screen
+// x/y = the pill's top-left. fromRight/fromBottom are set instead when the pill sits in the right/bottom
+// half, so it stays in its corner when the window size changes.
+let ws = { x: null, y: 140, w: 300, h: 440, fromRight: null, fromBottom: null };
 
 // ── Messaging ─────────────────────────────────────────────────────────────────
 function msgSW(payload, cb) {
@@ -28,10 +30,10 @@ function msgSWAsync(payload) {
 
 // ── Marker styles ────────────────────────────────────────────────────────────
 const HL_STYLES = [
-  { id:'highlighter', icon:'🖍', name:'Highlighter', colors:['#FFE066','#FFB3C7'] },
-  { id:'marker',      icon:'🖊', name:'Marker',      colors:['#FF9F43','#4FC3F7'] },
-  { id:'pen',         icon:'✒️', name:'Pen',         colors:['#E24B4A','#185FA5'] },
-  { id:'glitter',     icon:'✨', name:'Glitter',     colors:['#FFD700','#FF7AD9'] },
+  { id:'highlighter', name:'Highlighter', colors:['#FFE066','#FFB3C7'] },
+  { id:'marker',      name:'Marker',      colors:['#FF9F43','#4FC3F7'] },
+  { id:'pen',         name:'Pen',         colors:['#E24B4A','#185FA5'] },
+  { id:'glitter',     name:'Glitter',     colors:['#FFD700','#FF7AD9'] },
 ];
 function styleCss(style, c) {
   const base = 'color:inherit !important;cursor:pointer;padding:0;';
@@ -43,8 +45,13 @@ function styleCss(style, c) {
     return base + 'background-image:radial-gradient(circle,#fff 0 1px,transparent 1.6px),radial-gradient(circle,#fff 0 1px,transparent 1.6px),linear-gradient(90deg,'+c+'bb,#fff6b0cc 25%,'+c+'bb 50%,#fff6b0cc 75%,'+c+'bb) !important;background-size:8px 8px,13px 13px,200% 100% !important;border-radius:3px;animation:__shelf_glit 2.4s linear infinite;box-decoration-break:clone;-webkit-box-decoration-break:clone;';
   return base + 'background:'+c+' !important;border-radius:2px;';           // highlighter
 }
-function swatchBg(style, c) {
-  return style === 'glitter' ? 'linear-gradient(135deg,'+c+',#fff6b0,'+c+')' : c;
+// each swatch is a tiny preview of the real style: a letter on paper
+function swatchHtml(st, c) {
+  const css = st.id === 'marker'  ? 'background:linear-gradient(#fff 34%,'+c+' 34%,'+c+' 84%,#fff 84%)'
+            : st.id === 'pen'     ? 'background:#fff;color:'+c+';text-decoration:underline wavy '+c+' 1.5px;text-underline-offset:2px'
+            : st.id === 'glitter' ? 'background:radial-gradient(circle at 25% 28%,#fff 0 1.2px,transparent 1.8px),radial-gradient(circle at 76% 70%,#fff 0 1.2px,transparent 1.8px),linear-gradient(120deg,'+c+',#fff6b0,'+c+')'
+            : 'background:'+c;
+  return '<button class="sw" data-s="'+st.id+'" data-c="'+c+'" title="'+st.name+'" aria-label="'+st.name+' '+c+'" style="'+css+'">A</button>';
 }
 (function injectKeyframes() {
   if (document.getElementById('__shelf_kf__')) return;
@@ -55,17 +62,19 @@ function swatchBg(style, c) {
 
 // ── Selection bar: pick a tool + colour → highlights the text and saves it ────
 const SESSION_ID = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
-let selBar = null;
+let selBar = null;        // host element; its content lives in a shadow root so page CSS can't restyle it
+let selBarRects = null;   // () => { first, last, box } of what the bar points at, in viewport coordinates
 let lastRange = null;
 let boardInfo = { boards:[], active:null };
 
 document.addEventListener('mouseup', e => {
+  if (widgetEl && e.target === widgetEl) return;          // dragging or clicking the Shelf widget
   if (selBar && selBar.contains(e.target)) return;
   if (e.target.closest && e.target.closest('mark.__shelf_hl__')) return;
   setTimeout(() => {
     if (selBar) return;                                   // never rebuild a bar that is already showing
     const sel = window.getSelection(), text = sel && sel.toString().trim();
-    if (text && text.length > 2 && !sel.isCollapsed) { lastRange = sel.getRangeAt(0).cloneRange(); showSelBar(sel); }
+    if (text && text.length > 2 && !sel.isCollapsed) { lastRange = sel.getRangeAt(0).cloneRange(); showSelBar(); }
   }, 150);
 });
 document.addEventListener('mousedown', e => {
@@ -73,60 +82,130 @@ document.addEventListener('mousedown', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') removeSelBar(); });
 
-function showSelBar(sel) {
-  removeSelBar();
-  try {
-    const rect = sel.getRangeAt(0).getBoundingClientRect();
-    selBar = document.createElement('div');
-    selBar.className = '__shelf_bar__';
-    selBar.style.left = Math.max(4, Math.min(rect.left + window.scrollX + rect.width/2 - 150, window.scrollX + window.innerWidth - 340)) + 'px';
-    selBar.style.top  = Math.max(4, rect.top + window.scrollY - 50) + 'px';
-    selBar.innerHTML =
-      '<button class="__shelf_btn__ __shelf_chip__" data-board title="Board these go to — click to change">📌 <span>…</span></button>' +
-      '<span class="__shelf_sep__"></span>' +
-      HL_STYLES.map(st =>
-        '<span class="__shelf_grp__" title="'+st.name+'"><span class="__shelf_ico__">'+st.icon+'</span>' +
-        st.colors.map(c => '<button class="__shelf_dot__" data-s="'+st.id+'" data-c="'+c+'" title="'+st.name+'" style="background:'+swatchBg(st.id,c)+'"></button>').join('') +
-        '</span>').join('') +
-      '<span class="__shelf_sep__"></span><button class="__shelf_btn__" data-clip title="Save the selected text as a card">✦ Clip</button>';
-    selBar.addEventListener('mousedown', e => e.preventDefault());       // keep the text selected
-    selBar.querySelectorAll('.__shelf_dot__').forEach(d => d.addEventListener('click', () => {
-      removeSelBar(); highlightRange(lastRange, d.dataset.s, d.dataset.c);
-    }));
-    selBar.querySelector('[data-clip]').addEventListener('click', () => {
-      const text = (lastRange ? lastRange.toString() : '').trim();
-      removeSelBar();
-      msgSW({ type:'SAVE_ITEM', item:{ type:'text', text, title:text.slice(0,70)+(text.length>70?'…':''), sourceUrl:location.href, sourceTitle:document.title, source:'selection', tags:[] } },
-        r => shelfToast(r && r.ok ? '✦ Clipped to Shelf' : 'Could not reach Shelf'));
-    });
-    selBar.querySelector('[data-board]').addEventListener('click', () => toggleBoardMenu());
-    document.body.appendChild(selBar);
-    refreshBoardChip();
-  } catch(e) {}
+// The bar is position:fixed, so follow the text when the page (or any scroller inside it) moves
+let barRaf = 0;
+function followText() {
+  if (!selBar || barRaf) return;
+  barRaf = requestAnimationFrame(() => { barRaf = 0; placeBar(); });
 }
-function removeSelBar() { if (selBar) { selBar.remove(); selBar = null; } }
+window.addEventListener('scroll', followText, { capture:true, passive:true });
+window.addEventListener('resize', followText);
+
+function rectsOf(node) {          // node: Range or Element
+  const rs = [...node.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+  if (!rs.length) return null;
+  return { first:rs[0], last:rs[rs.length-1],
+    top:Math.min(...rs.map(r => r.top)), bottom:Math.max(...rs.map(r => r.bottom)) };
+}
+const BAR_GAP = 12;
+function placeBar() {
+  if (!selBar) return;
+  const r = selBarRects && selBarRects();
+  const vw = viewW(), vh = window.innerHeight;
+  if (!r || r.bottom < 0 || r.top > vh) { selBar.style.visibility = 'hidden'; return; }
+  const w = selBar.offsetWidth, h = selBar.offsetHeight;
+  // above the first selected line; if there is no room, below the last one; if neither fits, pinned to the top
+  const above = r.top - BAR_GAP - h >= 6;
+  const below = !above && r.bottom + BAR_GAP + h <= vh - 6;
+  const line  = below ? r.last : r.first;
+  const top   = above ? r.top - BAR_GAP - h : below ? r.bottom + BAR_GAP : 6;
+  selBar.style.left = Math.max(6, Math.min(line.left + line.width/2 - w/2, vw - w - 6)) + 'px';
+  selBar.style.top  = top + 'px';
+  selBar.style.visibility = 'visible';
+  const menu = selBar.shadowRoot.querySelector('.menu');
+  if (menu) {                                             // open away from the text when there is room
+    const up = above && top - 12 >= Math.min(menu.scrollHeight, 220);
+    menu.style.top    = up ? 'auto' : 'calc(100% + 6px)';
+    menu.style.bottom = up ? 'calc(100% + 6px)' : 'auto';
+  }
+}
+function openBar(html, rects) {
+  removeSelBar();
+  if (!rects()) return null;                              // nothing visible to point at
+  selBarRects = rects;
+  selBar = document.createElement('div');
+  selBar.className = '__shelf_bar__';
+  selBar.style.cssText = 'all:initial;position:fixed;left:0;top:0;visibility:hidden;z-index:2147483647;';
+  const root = selBar.attachShadow({ mode:'open' });
+  root.innerHTML = '<style>'+BAR_CSS+'</style><div class="bar" role="toolbar" aria-label="Shelf">'+html+'</div>';
+  selBar.addEventListener('mousedown', e => e.preventDefault());         // keep the text selected
+  document.documentElement.appendChild(selBar);
+  placeBar();
+  return root;
+}
+function showSelBar() {
+  const range = lastRange;
+  const root = openBar(
+    '<button class="btn chip" data-board title="Board these go to — click to change">📌 <span>…</span><i>▾</i></button>' +
+    '<span class="sep"></span>' +
+    HL_STYLES.map(st => '<span class="grp">'+st.colors.map(c => swatchHtml(st, c)).join('')+'</span>').join('') +
+    '<span class="sep"></span><button class="btn clip" data-clip title="Save the selected text as a card">✦ Clip</button>',
+    () => rectsOf(range));
+  if (!root) return;
+  root.querySelectorAll('.sw').forEach(d => d.addEventListener('click', () => {
+    removeSelBar(); highlightRange(range, d.dataset.s, d.dataset.c);
+  }));
+  root.querySelector('[data-clip]').addEventListener('click', () => {
+    const text = range.toString().trim();
+    removeSelBar();
+    msgSW({ type:'SAVE_ITEM', item:{ type:'text', text, title:text.slice(0,70)+(text.length>70?'…':''), sourceUrl:location.href, sourceTitle:document.title, source:'selection', tags:[] } },
+      r => shelfToast(r && r.ok ? '✦ Clipped to Shelf' : 'Could not reach Shelf'));
+  });
+  root.querySelector('[data-board]').addEventListener('click', () => toggleBoardMenu());
+  refreshBoardChip();
+}
+function removeSelBar() { if (selBar) { selBar.remove(); selBar = null; selBarRects = null; } }
+
+const BAR_CSS = `
+*{box-sizing:border-box}
+.bar{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;width:max-content;padding:5px 6px;
+  background:#151515;border:1px solid #333;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.28);
+  font:500 12px/1 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;animation:in .12s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){.bar{animation:none}}
+.btn{font:inherit;height:26px;padding:0 9px;border:none;border-radius:8px;background:transparent;color:#eee;cursor:pointer;white-space:nowrap}
+.btn:hover{background:#333}
+.chip{background:#262626;color:#ddd}
+.chip i{font-style:normal;font-size:9px;opacity:.6;margin-left:4px}
+.clip{background:#fff;color:#111;font-weight:600}
+.clip:hover{background:#e6e4de}
+.sep{width:1px;height:18px;background:#3a3a3a}
+.grp{display:flex;gap:3px}
+.sw{width:24px;height:24px;padding:0;border:none;border-radius:7px;color:#111;cursor:pointer;
+  font:700 13px/24px Georgia,serif;text-align:center;transition:transform .1s}
+.sw:hover{transform:translateY(-2px)}
+button:focus-visible{outline:2px solid #8ab4ff;outline-offset:1px}
+.menu{position:absolute;left:0;min-width:160px;max-width:280px;max-height:220px;overflow-y:auto;padding:5px;
+  background:#151515;border:1px solid #333;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.28);
+  font:500 12px/1 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+.menu .btn{display:block;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.menu .on{background:#fff;color:#111}
+@media (max-width:460px){.bar{gap:4px;padding:4px}.grp{gap:2px}.sw{width:20px;height:22px;line-height:22px}.sep{display:none}.btn{padding:0 6px}.chip span{display:none}}
+`;
 
 function refreshBoardChip() {
   msgSW({ type:'GET_DATA' }, r => {
     if (!r || !r.ok) return;
     boardInfo = { boards:r.boards||[], active:r.activeBoardId };
     const b = boardInfo.boards.find(b=>b.id===boardInfo.active) || boardInfo.boards[0];
-    const sp = selBar && selBar.querySelector('[data-board] span');
+    const sp = selBar && selBar.shadowRoot.querySelector('[data-board] span');
     if (sp && b) sp.textContent = b.name.length > 16 ? b.name.slice(0,15)+'…' : b.name;
+    placeBar();                                           // the name changes the bar's width
   });
 }
 function toggleBoardMenu() {
   if (!selBar) return;
-  const old = selBar.querySelector('.__shelf_menu__');
+  const root = selBar.shadowRoot, old = root.querySelector('.menu');
   if (old) { old.remove(); return; }
   const menu = document.createElement('div');
-  menu.className = '__shelf_menu__';
+  menu.className = 'menu';
   menu.innerHTML = boardInfo.boards.map(b =>
-    '<button class="__shelf_btn__'+(b.id===boardInfo.active?' __shelf_on__':'')+'" data-b="'+String(b.id).replace(/"/g,'')+'">📌 '+escH(b.name)+'</button>').join('');
+    '<button class="btn'+(b.id===boardInfo.active?' on':'')+'" data-b="'+String(b.id).replace(/"/g,'')+'">📌 '+escH(b.name)+'</button>').join('');
   menu.querySelectorAll('[data-b]').forEach(btn => btn.addEventListener('click', () => {
     msgSW({ type:'SET_BOARD', id:btn.dataset.b }, () => { menu.remove(); refreshBoardChip(); });
   }));
-  selBar.appendChild(menu);
+  root.appendChild(menu);
+  placeBar();
 }
 
 // ── Highlighter ──────────────────────────────────────────────────────────────
@@ -188,17 +267,11 @@ function unwrapHighlight(hid) {
 document.addEventListener('click', e => {
   const m = e.target.closest && e.target.closest('mark.__shelf_hl__');
   if (!m) return;
-  removeSelBar();
-  const hid = m.dataset.hid, r = m.getBoundingClientRect();
-  selBar = document.createElement('div');
-  selBar.className = '__shelf_bar__';
-  selBar.style.left = Math.max(4, r.left + window.scrollX) + 'px';
-  selBar.style.top  = Math.max(4, r.top + window.scrollY - 40) + 'px';
-  selBar.innerHTML = '<button class="__shelf_btn__">✕ Remove highlight</button>';
-  selBar.querySelector('button').addEventListener('click', () => {
+  const hid = m.dataset.hid;
+  const root = openBar('<button class="btn">✕ Remove highlight</button>', () => m.isConnected ? rectsOf(m) : null);
+  if (root) root.querySelector('button').addEventListener('click', () => {
     unwrapHighlight(hid); msgSW({ type:'HIGHLIGHT_DELETE', id:hid }); removeSelBar();
   });
-  document.body.appendChild(selBar);
 }, true);
 
 // re-apply saved highlights for this page (best effort: text inside a single node)
@@ -230,6 +303,7 @@ function shelfToast(msg) {
 let recentTimer = null;
 try {
   chrome.storage.onChanged.addListener(ch => {
+    if (ch.widgetHidden) setHidden(!!ch.widgetHidden.newValue);          // switched on/off, from any tab
     if (!(ch.items || ch.activeBoardId || ch.boards)) return;
     clearTimeout(recentTimer);
     recentTimer = setTimeout(() => {
@@ -247,38 +321,75 @@ window.__shelfKey = (e, path) => {
   }
 };
 
-// ── Toggle from background message ───────────────────────────────────────────
+// ── Messages from the background worker ──────────────────────────────────────
 chrome.runtime.onMessage.addListener(msg => {
-  if (msg.type === 'TOGGLE_WIDGET') toggle();
+  if (msg.type === 'SET_WIDGET') booted.then(() => { setHidden(!msg.on); if (msg.on) setOpen(true); });
   if (msg.type === 'RESTORE_WIDGET' && window.__shelfShowWidget) window.__shelfShowWidget();
   if (msg.type === 'HIGHLIGHT_SELECTION') highlightSelection();
 });
 
-function toggle() {
-  if (!widgetEl) { buildWidget(); setOpen(true); }
-  else setOpen(!isOpen);
+// On/off switch for the whole widget. The worker stores it, so it holds in every tab and after a reload.
+function setHidden(h) {
+  if (h === hidden) return;
+  hidden = h;
+  setOpen(false);          // off: nothing on screen; on: the pill (the tab you are in then opens the panel)
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-const PILL_W = 140;
-function getX()       { return clampX(ws.x !== null ? ws.x : window.innerWidth - ws.w - 20, Math.min(ws.w, window.innerWidth - 16)); }
-function clampX(x, w) { return Math.max(8, Math.min(window.innerWidth - w - 8, x)); }
-function clampY(y)    { return Math.max(8, Math.min(window.innerHeight - 60, y)); }
-// keep the panel fully on screen (close button + resize corner stay reachable) even if the window got smaller
-window.addEventListener('resize', () => { try { applyPos(); fitPanel(); } catch(e) {} });
-function fitPanel() {
-  const panel = shadow && shadow.getElementById('panel'); if (!panel) return;
-  panel.style.width  = Math.min(ws.w, window.innerWidth  - 16) + 'px';
-  panel.style.height = Math.min(ws.h, window.innerHeight - clampY(ws.y) - 8) + 'px';
+const EDGE = 6;                       // smallest gap to the window edge
+let pillSize = { w:104, h:32 };       // measured whenever the pill is visible
+function viewW() { return Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth); }   // without the scrollbar
+function clamp(v, size, view) { return Math.max(EDGE, Math.min(view - size - EDGE, v)); }
+function panelSize() { return { w:Math.min(ws.w, viewW() - 2*EDGE), h:Math.min(ws.h, window.innerHeight - 2*EDGE) }; }
+function pillPos() {
+  const vw = viewW(), vh = window.innerHeight;
+  const x = ws.fromRight  != null ? vw - pillSize.w - ws.fromRight  : ws.x != null ? ws.x : vw;
+  const y = ws.fromBottom != null ? vh - pillSize.h - ws.fromBottom : ws.y;
+  return { x:clamp(x, pillSize.w, vw), y:clamp(y, pillSize.h, vh) };
 }
-function setPos(x, y) { ws.x = x; ws.y = y; applyPos(); }
+// The panel opens at the pill, shifted just enough to be fully on screen
+function panelPos() {
+  const p = pillPos(), s = panelSize();
+  return { x:clamp(p.x, s.w, viewW()), y:clamp(p.y, s.h, window.innerHeight) };
+}
+window.addEventListener('resize', () => { try { applyPos(); } catch(e) {} });
+function setPos(x, y) {
+  const vw = viewW(), vh = window.innerHeight;
+  ws.x = x; ws.y = y;
+  ws.fromRight  = x + pillSize.w/2 > vw/2 ? vw - pillSize.w - x : null;
+  ws.fromBottom = y + pillSize.h/2 > vh/2 ? vh - pillSize.h - y : null;
+  applyPos();
+}
 function applyPos() {
   if (!shadow) return;
   const pill  = shadow.getElementById('pill');
   const panel = shadow.getElementById('panel');
-  const x = getX(), y = clampY(ws.y);
-  if (pill)  { pill.style.left  = x+'px'; pill.style.top  = y+'px'; }
-  if (panel) { panel.style.left = x+'px'; panel.style.top = y+'px'; fitPanel(); }
+  if (!pill || !panel) return;
+  if (pill.offsetWidth) pillSize = { w:pill.offsetWidth, h:pill.offsetHeight };
+  const a = pillPos(), b = panelPos(), s = panelSize();
+  pill.style.left   = a.x+'px'; pill.style.top   = a.y+'px';
+  panel.style.left  = b.x+'px'; panel.style.top  = b.y+'px';
+  panel.style.width = s.w+'px'; panel.style.height = s.h+'px';
+}
+// Pointer capture keeps the drag alive over iframes and past the window edge
+function onDrag(el, { skip, start, move, end }) {
+  let from = null, moved = false;
+  el.addEventListener('mousedown', e => { if (!(skip && skip(e))) e.preventDefault(); });   // no text selection
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || (skip && skip(e))) return;
+    from = { x:e.clientX, y:e.clientY, at:start() }; moved = false;
+    try { el.setPointerCapture(e.pointerId); } catch(err) {}
+    e.stopPropagation();
+  });
+  el.addEventListener('pointermove', e => {
+    if (!from) return;
+    const dx = e.clientX - from.x, dy = e.clientY - from.y;
+    if (!moved && Math.abs(dx) <= 4 && Math.abs(dy) <= 4) return;
+    moved = true; move(from.at, dx, dy);
+  });
+  const stop = e => { if (!from) return; from = null; end(moved, e.type === 'pointercancel'); };
+  el.addEventListener('pointerup', stop);
+  el.addEventListener('pointercancel', stop);
 }
 function ago(ts) {
   const m = Math.floor((Date.now()-ts)/60000);
@@ -328,38 +439,10 @@ function buildPill() {
   pill.id = 'pill';
   pill.innerHTML = '<span class="logo">shelf.</span><span class="hint">⌃⇧K</span>';
 
-  let dragging = false;
-  let moved    = false;   // true once mouse travels > 8px
-  let ox=0, oy=0, sx=0, sy=0;
-
-  pill.addEventListener('mousedown', e => {
-    if (e.button !== 0) return;
-    dragging = true; moved = false;
-    ox = e.clientX; oy = e.clientY;
-    sx = getX(); sy = ws.y;
-    e.preventDefault();   // prevent text selection
-    e.stopPropagation();
-  });
-
-  // Attach to window so mouse can leave pill while dragging
-  window.addEventListener('mousemove', e => {
-    if (!dragging) return;
-    const dx = e.clientX - ox, dy = e.clientY - oy;
-    if (!moved && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) moved = true;
-    if (moved) setPos(clampX(sx + dx, PILL_W), clampY(sy + dy));
-  });
-
-  window.addEventListener('mouseup', () => {
-    if (!dragging) return;
-    dragging = false;
-    if (!moved) {
-      // Pure click — open panel
-      setOpen(true);
-    } else {
-      // Drag ended — just save position, do NOT open
-      saveState();
-    }
-    moved = false;
+  onDrag(pill, {
+    start: pillPos,
+    move:  (p, dx, dy) => setPos(clamp(p.x+dx, pillSize.w, viewW()), clamp(p.y+dy, pillSize.h, window.innerHeight)),
+    end:   (moved, cancelled) => { if (moved) saveState(); else if (!cancelled) setOpen(true); },   // a plain click opens the panel
   });
 
   return pill;
@@ -452,33 +535,23 @@ function wirePanel(panel) {
   });
 
   // ── Header drag (exclude chip and close) ──
-  const hdr = panel.querySelector('#hdr');
-  let hd=false, hox=0, hoy=0, hsx=0, hsy=0;
-  hdr.addEventListener('mousedown', e => {
-    if (e.target.closest('#board-chip') || e.target.closest('#close-btn')) return;
-    hd=true; hox=e.clientX; hoy=e.clientY; hsx=getX(); hsy=ws.y;
-    e.preventDefault();
+  onDrag(panel.querySelector('#hdr'), {
+    skip:  e => e.target.closest('#board-chip') || e.target.closest('#close-btn'),
+    start: panelPos,
+    move:  (p, dx, dy) => { const s = panelSize(); setPos(clamp(p.x+dx, s.w, viewW()), clamp(p.y+dy, s.h, window.innerHeight)); },
+    end:   moved => { if (moved) saveState(); },
   });
-  window.addEventListener('mousemove', e => {
-    if (!hd) return;
-    setPos(clampX(hsx+(e.clientX-hox), ws.w), clampY(hsy+(e.clientY-hoy)));
-  });
-  window.addEventListener('mouseup', () => { if (!hd) return; hd=false; saveState(); });
 
-  // ── Resize ──
-  const resizer = panel.querySelector('#resizer');
-  let rd=false, rox=0, roy=0, rw0=0, rh0=0;
-  resizer.addEventListener('mousedown', e => {
-    rd=true; rox=e.clientX; roy=e.clientY; rw0=ws.w; rh0=ws.h;
-    e.preventDefault(); e.stopPropagation();
+  // ── Resize (from the bottom-right corner, up to the window edge) ──
+  onDrag(panel.querySelector('#resizer'), {
+    start: () => ({ ...panelPos(), size:panelSize() }),
+    move:  (p, dx, dy) => {
+      ws.w = Math.max(240, Math.min(600, viewW() - p.x - EDGE, p.size.w+dx));
+      ws.h = Math.max(320, Math.min(800, window.innerHeight - p.y - EDGE, p.size.h+dy));
+      panel.style.width = ws.w+'px'; panel.style.height = ws.h+'px';
+    },
+    end:   moved => { if (moved) saveState(); },
   });
-  window.addEventListener('mousemove', e => {
-    if (!rd) return;
-    ws.w = Math.max(240, Math.min(600, rw0+(e.clientX-rox)));
-    ws.h = Math.max(320, Math.min(800, rh0+(e.clientY-roy)));
-    panel.style.width=ws.w+'px'; panel.style.height=ws.h+'px';
-  });
-  window.addEventListener('mouseup', () => { if (!rd) return; rd=false; saveState(); });
 
   // ── Compose: text chips ──
   const txt   = panel.querySelector('#txt');
@@ -620,25 +693,22 @@ async function loadRecent(panel) {
 // ── Open / close ──────────────────────────────────────────────────────────────
 function setOpen(open) {
   if (!shadow) return;
-  isOpen = open;
+  open = open && !hidden;
   const pill  = shadow.getElementById('pill');
   const panel = shadow.getElementById('panel');
   if (!pill||!panel) return;
   if (open) {
     pill.style.display  = 'none';
     panel.style.display = 'flex';
-    panel.style.width   = ws.w+'px';
-    panel.style.height  = ws.h+'px';
     // Close board picker when reopening
     const bp = panel.querySelector('#board-picker');
     if (bp) bp.classList.add('hidden');
     setTimeout(()=>{ const ta=panel.querySelector('#txt'); if(ta)ta.focus(); }, 60);
   } else {
-    pill.style.display  = 'flex';
+    pill.style.display  = hidden ? 'none' : 'flex';
     panel.style.display = 'none';
   }
   applyPos();
-  saveState();
 }
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -646,11 +716,12 @@ async function loadState() {
   const r = await msgSWAsync({ type:'GET_WIDGET_STATE' });
   if (r&&r.ok&&r.state) {
     const s = r.state;
-    ws = { x:s.x!==undefined?s.x:null, y:s.y||140, w:s.w||300, h:s.h||440 };
+    ws = { x:s.x!==undefined?s.x:null, y:s.y||140, w:s.w||300, h:s.h||440, fromRight:s.fromRight??null, fromBottom:s.fromBottom??null };
+    hidden = !!r.hidden;
   }
 }
 function saveState() {
-  msgSWAsync({ type:'SET_WIDGET_STATE', state:{ x:ws.x, y:ws.y, w:ws.w, h:ws.h, open:false } });
+  msgSWAsync({ type:'SET_WIDGET_STATE', state:{ ...ws } });
 }
 
 // ── CSS ───────────────────────────────────────────────────────────────────────
@@ -663,7 +734,7 @@ function CSS() { return `
   position:fixed; display:flex; align-items:center; gap:7px;
   background:#111; color:#fff;
   padding:8px 15px 8px 13px; border-radius:999px;
-  cursor:pointer; user-select:none;
+  cursor:pointer; user-select:none; touch-action:none;
   box-shadow:0 3px 18px rgba(0,0,0,.35);
   z-index:2147483647;
   white-space:nowrap;
@@ -803,8 +874,9 @@ button:focus-visible,input:focus-visible { outline:2px solid #111; outline-offse
 `; }
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
-(async function boot() {
+const booted = (async function boot() {
+  document.querySelectorAll('#'+WIDGET_ID).forEach(el => el.remove());   // left behind by a copy from before an extension reload
   await loadState();
   buildWidget();
-  setOpen(false);  // Always start as pill
+  setOpen(false);  // start as the pill, or not at all when switched off
 })();
